@@ -110,3 +110,9 @@ GitHub Actions runs the unit tests and the run-time check on every push and pull
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+---
+
+## По-русски
+
+Виджет KDE Plasma 6: внешний IP и геолокация, сетевые интерфейсы, сканер сети, speedtest и статус VPN.
