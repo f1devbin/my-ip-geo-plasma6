@@ -12,7 +12,7 @@ ColumnLayout {
     spacing: 6
     visible: root.toolsTab === 5
     Text {
-        text: "Watched devices"
+        text: root.t("Watched devices")
         color: root.themeText
         font.pixelSize: 12
         font.bold: true
@@ -24,7 +24,7 @@ ColumnLayout {
         Controls.TextField {
             id: monitorIpField
             Layout.fillWidth: true
-            placeholderText: "IP address"
+            placeholderText: root.t("IP address")
             selectByMouse: true
             onTextChanged: {
                 root.monitorError = ""
@@ -33,7 +33,7 @@ ColumnLayout {
             }
         }
         Controls.Button {
-            text: "Add"
+            text: root.t("Add")
             enabled: monitorIpField.text.trim() !== ""
             onClicked: { if (root.addWatchedDevice(monitorIpField.text, "—")) monitorIpField.clear() }
         }
@@ -51,8 +51,8 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 6
         Text {
-            text: !root.watchedDevices.length ? "Add an IP or use Watch from Network Scanner."
-                : (root.monitorLoading ? "Checking…" : "Status is checked every 30 seconds.")
+            text: !root.watchedDevices.length ? root.t("Add an IP or use Watch from Network Scanner.")
+                : (root.monitorLoading ? root.t("Checking…") : root.t("Status is checked every 30 seconds."))
             color: root.monitorLoading ? root.themeHighlight : root.themeSecondary
             font.pixelSize: 10
             Layout.fillWidth: true
@@ -60,14 +60,14 @@ ColumnLayout {
         }
         Controls.Button {
             visible: root.watchedDevices.length > 0
-            text: "Check now"
+            text: root.t("Check now")
             icon.name: "view-refresh"
             icon.width: 16
             icon.height: 16
             enabled: !root.monitorLoading
             Controls.ToolTip.visible: hovered
             Controls.ToolTip.delay: 500
-            Controls.ToolTip.text: "Check all devices now"
+            Controls.ToolTip.text: root.t("Check all devices now")
             onClicked: root.monitorWatchedDevices()
         }
     }
@@ -110,7 +110,7 @@ ColumnLayout {
                                 Layout.fillWidth: true
                             }
                             Text {
-                                text: (modelData.mac && modelData.mac !== "—" ? modelData.mac + " · " : "") + "checked " + modelData.lastCheck + (modelData.via === "arp" ? " · ignores ping, answers ARP" : "")
+                                text: (modelData.mac && modelData.mac !== "—" ? modelData.mac + " · " : "") + root.t("checked %1", [modelData.lastCheck]) + (modelData.via === "arp" ? " · " + root.t("ignores ping, answers ARP") : "")
                                 color: root.themeSecondary
                                 font.pixelSize: 9
                                 Layout.fillWidth: true

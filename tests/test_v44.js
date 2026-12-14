@@ -21,7 +21,7 @@ t('ifaceAddrRows: header rows then one address row each; IPv4 with mask, IPv6 wi
     ipv6: ['fe80::a1b2:c3d4:e5f6:7788'], ipv6Prefix: ['64']
   };
   const rows = root.ifaceAddrRows(item);
-  assert.deepStrictEqual(rows[0], {header: 'IPv4  ·  2 addresses'});
+  assert.deepStrictEqual(rows[0], {header: 'IPv4 · 2 addresses'});
   assert.deepStrictEqual(rows[1], {addr: '10.0.8.15/21', mask: '255.255.248.0', fam: 4});
   assert.deepStrictEqual(rows[2], {addr: '192.168.10.15/24', mask: '255.255.255.0', fam: 4});
   assert.deepStrictEqual(rows[3], {header: 'IPv6'});

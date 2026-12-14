@@ -15,21 +15,21 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         spacing: 8
-        Text { text: "Subnet Calculator"; color: root.themeText; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
+        Text { text: root.t("Subnet Calculator"); color: root.themeText; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
         Text { text: "IPv4"; color: root.themeSecondary; font.pixelSize: 9 }
         Controls.Button {
-            text: root.subnetCopied ? "Copied" : "Copy"
+            text: root.subnetCopied ? root.t("Copied") : root.t("Copy")
             icon.name: "edit-copy"
             enabled: root.subnetResult !== null
             onClicked: root.copySubnet()
             Controls.ToolTip.visible: hovered
             Controls.ToolTip.delay: 500
-            Controls.ToolTip.text: "Copy the result as text"
+            Controls.ToolTip.text: root.t("Copy the result as text")
         }
     }
 
     Text {
-        text: "The network and host parts of an IPv4 address: network, usable hosts, broadcast, and the same network divided into smaller subnets."
+        text: root.t("The network and host parts of an IPv4 address: network, usable hosts, broadcast, and the same network divided into smaller subnets.")
         color: root.themeSecondary
         font.pixelSize: 10
         Layout.fillWidth: true
@@ -43,7 +43,7 @@ ColumnLayout {
             id: subnetField
             Layout.fillWidth: true
             text: root.subnetInput
-            placeholderText: "Address, e.g. 192.168.1.10/24"
+            placeholderText: root.t("Address, e.g. 192.168.1.10/24")
             font.pixelSize: 10
             selectByMouse: true
             onTextChanged: {
@@ -53,7 +53,7 @@ ColumnLayout {
             }
         }
         Controls.Button {
-            text: "Clear"
+            text: root.t("Clear")
             enabled: subnetField.text !== ""
             onClicked: root.subnetInput = ""
         }
@@ -118,8 +118,7 @@ ColumnLayout {
                             elide: Text.ElideRight
                         }
                         Text {
-                            text: root.subnetResult ? (root.subnetResult.usable === 1 ? "1 usable address"
-                                : root.subnetResult.usable + " usable addresses") : ""
+                            text: root.subnetResult ? root.tn("usableAddress", root.subnetResult.usable) : ""
                             color: root.themeSecondary
                             font.pixelSize: 10
                         }
@@ -146,8 +145,8 @@ ColumnLayout {
                                 anchors.leftMargin: 8
                                 anchors.right: parent.right
                                 text: modelData.v
-                                color: modelData.k === "Binary" ? root.themeSecondary : root.themeText
-                                font.pixelSize: modelData.k === "Binary" ? 10 : 12
+                                color: modelData.k === root.t("Binary") ? root.themeSecondary : root.themeText
+                                font.pixelSize: modelData.k === root.t("Binary") ? 10 : 12
                                 wrapMode: Text.Wrap
                             }
                         }
@@ -158,7 +157,7 @@ ColumnLayout {
             Text {
                 visible: root.subnetResult !== null && root.subnetResult.prefix === 32
                 width: subnetColumn.width
-                text: "A /32 is a single address: there is nothing to divide."
+                text: root.t("A /32 is a single address: there is nothing to divide.")
                 color: root.themeSecondary
                 font.pixelSize: 10
                 wrapMode: Text.Wrap
@@ -183,7 +182,7 @@ ColumnLayout {
                     spacing: 6
 
                     Text {
-                        text: "Divide into subnets"
+                        text: root.t("Divide into subnets")
                         color: root.themeText
                         font.pixelSize: 12
                         font.bold: true
@@ -191,7 +190,7 @@ ColumnLayout {
                     RowLayout {
                         width: parent.width
                         spacing: 6
-                        Text { text: "Prefix"; color: root.themeSecondary; font.pixelSize: 10 }
+                        Text { text: root.t("Prefix"); color: root.themeSecondary; font.pixelSize: 10 }
                         Controls.TextField {
                             id: splitPrefixField
                             Layout.preferredWidth: 56
@@ -208,7 +207,7 @@ ColumnLayout {
                             }
                         }
                         Text {
-                            text: root.subnetResult ? "of /" + root.subnetResult.prefix + ", up to /32" : ""
+                            text: root.subnetResult ? root.t("of /%1, up to /32", [root.subnetResult.prefix]) : ""
                             color: root.themeSecondary
                             font.pixelSize: 10
                             Layout.fillWidth: true
@@ -218,10 +217,9 @@ ColumnLayout {
                         width: parent.width
                         text: {
                             if (!root.subnetResult) return ""
-                            if (!root.subnetSplit) return "Enter a prefix from /" + (root.subnetResult.prefix + 1) + " to /32."
-                            var line = root.subnetSplit.count + (root.subnetSplit.count === 1 ? " subnet" : " subnets") +
-                                " of /" + root.subnetSplit.prefix
-                            if (root.subnetSplit.shown < root.subnetSplit.count) line += " · first " + root.subnetSplit.shown + " shown"
+                            if (!root.subnetSplit) return root.t("Enter a prefix from /%1 to /32.", [root.subnetResult.prefix + 1])
+                            var line = root.t("%1 of /%2", [root.tn("subnet", root.subnetSplit.count), root.subnetSplit.prefix])
+                            if (root.subnetSplit.shown < root.subnetSplit.count) line += " · " + root.t("first %1 shown", [root.subnetSplit.shown])
                             return line
                         }
                         color: root.subnetSplit ? root.themeSecondary : root.themeNegative
@@ -261,7 +259,7 @@ ColumnLayout {
                                     }
                                 }
                                 Text {
-                                    text: modelData.usable + (modelData.usable === 1 ? " address" : " addresses")
+                                    text: root.tn("usableAddress", modelData.usable)
                                     color: root.themeSecondary
                                     font.pixelSize: 9
                                 }

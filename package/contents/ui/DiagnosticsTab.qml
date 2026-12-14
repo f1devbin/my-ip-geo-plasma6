@@ -15,9 +15,9 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        Text { text: "Network Diagnostics"; color: root.themeText; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
+        Text { text: root.t("Network Diagnostics"); color: root.themeText; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
         Text {
-            text: root.diagRunning ? "Checking…" : (root.diagUpdated !== "" ? "Checked " + root.diagUpdated : "")
+            text: root.diagRunning ? root.t("Checking…") : (root.diagUpdated !== "" ? root.t("Checked %1", [root.diagUpdated]) : "")
             color: root.diagRunning ? root.themeHighlight : root.themeSecondary
             font.pixelSize: 10
         }
@@ -197,7 +197,7 @@ ColumnLayout {
                 width: parent.width
                 visible: root.diagView.route.length > 0
                 spacing: 2
-                Text { text: "Route to 1.1.1.1"; color: root.themeText; font.pixelSize: 11; font.bold: true; bottomPadding: 2 }
+                Text { text: root.t("Route to 1.1.1.1"); color: root.themeText; font.pixelSize: 11; font.bold: true; bottomPadding: 2 }
                 Repeater {
                     model: root.diagView.route
                     delegate: Rectangle {
@@ -212,7 +212,7 @@ ColumnLayout {
                             spacing: 8
                             Text { text: modelData.ttl; color: root.themeText; font.pixelSize: 10; font.bold: true; Layout.preferredWidth: 16; horizontalAlignment: Text.AlignRight }
                             TextEdit {
-                                text: modelData.ip === "*" ? "no answer" : modelData.ip
+                                text: modelData.ip === "*" ? root.t("no answer") : modelData.ip
                                 color: modelData.ip === "*" ? root.alpha(root.themeText, 0.75) : root.themeText
                                 font.pixelSize: 10
                                 readOnly: true
@@ -222,7 +222,7 @@ ColumnLayout {
                             }
                             Text { text: modelData.name; color: root.themeLink; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true }
                             Text {
-                                text: modelData.reached === 2 ? "unreachable" : (modelData.rtt >= 0 ? root.fmtMs(modelData.rtt) : "—")
+                                text: modelData.reached === 2 ? root.t("unreachable") : (modelData.rtt >= 0 ? root.fmtMs(modelData.rtt) : "—")
                                 color: modelData.reached === 2 ? "#ff4040" : root.themeText
                                 font.pixelSize: 10
                                 font.bold: modelData.reached === 1
@@ -235,7 +235,7 @@ ColumnLayout {
     }
 
     Controls.Button {
-        text: root.diagRunning ? "Checking…" : (root.diagFinished > 0 ? "Run again" : "Run diagnostics")
+        text: root.diagRunning ? root.t("Checking…") : (root.diagFinished > 0 ? root.t("Run again") : root.t("Run diagnostics"))
         enabled: !root.diagRunning
         Layout.fillWidth: true
         Layout.preferredHeight: 32

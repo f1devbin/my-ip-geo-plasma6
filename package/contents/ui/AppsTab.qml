@@ -14,15 +14,15 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        Text { text: "Network Apps"; color: root.themeText; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
-        Text { text: root.appTrafficLoading ? "Reading…" : root.appTrafficStatus; color: root.appTrafficLoading ? root.themeHighlight : root.themeSecondary; font.pixelSize: 9 }
+        Text { text: root.t("Network Apps"); color: root.themeText; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
+        Text { text: root.appTrafficLoading ? root.t("Reading…") : (root.appTrafficStatus !== "" ? root.appTrafficStatus : root.t("Ready")); color: root.appTrafficLoading ? root.themeHighlight : root.themeSecondary; font.pixelSize: 9 }
     }
     // Period of the ranking
     RowLayout {
         Layout.fillWidth: true
         spacing: 5
         Repeater {
-            model: [{key: "hour", title: "Last hour"}, {key: "day", title: "24 hours"}, {key: "boot", title: "Since boot"}]
+            model: [{key: "hour", title: root.t("Last hour")}, {key: "day", title: root.t("24 hours")}, {key: "boot", title: root.t("Since boot")}]
             delegate: Controls.Button {
                 id: periodButton
                 readonly property bool current: root.appPeriod === modelData.key
@@ -145,7 +145,7 @@ ColumnLayout {
                                     Text { text: root.formatBytes(modelData.ptx); color: root.themeText; font.pixelSize: 10; anchors.verticalCenter: parent.verticalCenter }
                                     Text {
                                         visible: text !== ""
-                                        text: appRow.live ? "· now ↓ " + root.formatBytes(modelData.rx) + "/s  ↑ " + root.formatBytes(modelData.tx) + "/s"
+                                        text: appRow.live ? root.t("· now ↓ %1/s  ↑ %2/s", [root.formatBytes(modelData.rx), root.formatBytes(modelData.tx)])
                                             : (appRow.lastActive !== "" ? "· " + appRow.lastActive : "")
                                         color: appRow.live ? root.themePositive : root.themeSecondary
                                         font.pixelSize: 10
@@ -157,7 +157,7 @@ ColumnLayout {
                                     visible: appRow.periodTotal <= 0
                                     x: 22
                                     width: parent.width - 22
-                                    text: appRow.live ? "now ↓ " + root.formatBytes(modelData.rx) + "/s  ↑ " + root.formatBytes(modelData.tx) + "/s · not counted yet"
+                                    text: appRow.live ? root.t("now ↓ %1/s  ↑ %2/s · not counted yet", [root.formatBytes(modelData.rx), root.formatBytes(modelData.tx)])
                                         : root.appIdleText(modelData, root.appPeriod, Date.now())
                                     color: appRow.live ? root.themePositive : root.themeSecondary
                                     font.pixelSize: 10
@@ -178,9 +178,9 @@ ColumnLayout {
                             Text {
                                 width: parent.width
                                 text: modelData.pids.length
-                                    ? (modelData.pids.length === 1 ? "PID " + modelData.pids[0] : modelData.pids.length + " processes · PID " + modelData.pids.join(", "))
+                                    ? (modelData.pids.length === 1 ? root.t("PID %1", [modelData.pids[0]]) : root.t("%1 · PID %2", [root.tn("process", modelData.pids.length), modelData.pids.join(", ")]))
                                       + " · " + modelData.tcp + " TCP · " + modelData.udp + " UDP"
-                                    : "No connections at the moment"
+                                    : root.t("No connections at the moment")
                                 color: root.themeSecondary
                                 font.pixelSize: 10
                                 wrapMode: Text.Wrap
@@ -189,10 +189,10 @@ ColumnLayout {
                                 visible: modelData.connections.length > 0
                                 width: parent.width
                                 height: 18
-                                Text { text: "Protocol"; color: root.themeSecondary; font.pixelSize: 9; width: 52 }
-                                Text { text: "Remote address"; color: root.themeSecondary; font.pixelSize: 9; width: parent.width - 52 - 72 - 86 }
-                                Text { text: "Port"; color: root.themeSecondary; font.pixelSize: 9; width: 72; horizontalAlignment: Text.AlignRight }
-                                Text { text: "Activity"; color: root.themeSecondary; font.pixelSize: 9; width: 86; horizontalAlignment: Text.AlignRight }
+                                Text { text: root.t("Protocol"); color: root.themeSecondary; font.pixelSize: 9; width: 52 }
+                                Text { text: root.t("Remote address"); color: root.themeSecondary; font.pixelSize: 9; width: parent.width - 52 - 72 - 86 }
+                                Text { text: root.t("Port"); color: root.themeSecondary; font.pixelSize: 9; width: 72; horizontalAlignment: Text.AlignRight }
+                                Text { text: root.t("Activity"); color: root.themeSecondary; font.pixelSize: 9; width: 86; horizontalAlignment: Text.AlignRight }
                             }
                             Repeater {
                                 model: modelData.connections
@@ -234,11 +234,10 @@ ColumnLayout {
         }
     }
     Text {
-        text: root.appRatesState === "missing" || root.appUsageState === "missing" ? "Traffic unavailable: KDE System Monitor helper (ksgrd_network_helper) not found."
-            : root.appRatesState === "failed" || root.appUsageState === "failed" ? "Traffic unavailable: KDE System Monitor helper could not start packet capture."
-            : !root.settings.trackApps ? "Background counting is off: the totals are not updated, the list shows live connections and \"now\" only."
-            : "Counted while Plasma runs (from login), updated every 2 minutes" + (root.appUsageUpdated !== "" ? ", last at " + root.appUsageUpdated : "")
-              + ". \"now\" is a 3-second sample. Source: KDE System Monitor helper."
+        text: root.appRatesState === "missing" || root.appUsageState === "missing" ? root.t("Traffic unavailable: KDE System Monitor helper (ksgrd_network_helper) not found.")
+            : root.appRatesState === "failed" || root.appUsageState === "failed" ? root.t("Traffic unavailable: KDE System Monitor helper could not start packet capture.")
+            : !root.settings.trackApps ? root.t("Background counting is off: the totals are not updated, the list shows live connections and \"now\" only.")
+            : root.t("Counted while Plasma runs (from login), updated every 2 minutes%1. \"now\" is a 3-second sample. Source: KDE System Monitor helper.", [root.appUsageUpdated !== "" ? root.t(", last at %1", [root.appUsageUpdated]) : ""])
         color: root.themeSecondary
         font.pixelSize: 9
         Layout.fillWidth: true
@@ -253,14 +252,14 @@ ColumnLayout {
             root.settings.trackApps = checked
             if (checked) root.startAppUsage(20)
         }
-        text: "Count traffic per application in the background"
+        text: root.t("Count traffic per application in the background")
         font.pixelSize: 12
         Controls.ToolTip.visible: hovered
         Controls.ToolTip.delay: 500
-        Controls.ToolTip.text: "Needed for the totals of the last hour, 24 hours and since boot. The KDE System Monitor helper then runs all the time (a few percent of one CPU core). When off, counting stops within two minutes."
+        Controls.ToolTip.text: root.t("Needed for the totals of the last hour, 24 hours and since boot. The KDE System Monitor helper then runs all the time (a few percent of one CPU core). When off, counting stops within two minutes.")
     }
     Controls.Button {
-        text: root.appTrafficLoading ? "Reading…" : "Refresh"
+        text: root.appTrafficLoading ? root.t("Reading…") : root.t("Refresh")
         enabled: !root.appTrafficLoading
         Layout.fillWidth: true
         Layout.preferredHeight: 32

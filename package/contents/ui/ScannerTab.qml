@@ -14,11 +14,11 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        Text { text: "Network Scanner"; color: root.themeText; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
+        Text { text: root.t("Network Scanner"); color: root.themeText; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
         Text { text: root.scanLoading ? root.scanProgressText(root.scanRunCidr) : root.scanStatus; color: root.scanLoading ? root.themeHighlight : root.themeSecondary; font.pixelSize: 9 }
     }
     Text {
-        text: "Finds every device on the network, including ones that ignore ping (they still answer ARP). A /24 takes about 10 seconds, a /21 about 20. Press the magnifier next to a device to scan its open ports."
+        text: root.t("Finds every device on the network, including ones that ignore ping (they still answer ARP). A /24 takes about 10 seconds, a /21 about 20. Press the magnifier next to a device to scan its open ports.")
         color: root.themeSecondary
         font.pixelSize: 10
         Layout.fillWidth: true
@@ -31,7 +31,7 @@ ColumnLayout {
             id: scanField
             Layout.fillWidth: true
             text: root.scanCidr
-            placeholderText: "Network, e.g. 192.168.1.0/24"
+            placeholderText: root.t("Network, e.g. 192.168.1.0/24")
             font.pixelSize: 10
             selectByMouse: true
             onEditingFinished: {
@@ -45,7 +45,7 @@ ColumnLayout {
             }
         }
         Controls.Button {
-            text: root.scanLoading ? "Scanning…" : "Scan"
+            text: root.scanLoading ? root.t("Scanning…") : root.t("Scan")
             enabled: !root.scanLoading && root.scanCidr !== "" && root.missingDependencies.indexOf("iputils-ping") === -1
             onClicked: root.runNetworkScan()
         }
@@ -78,14 +78,14 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 5
         Text {
-            text: "Missing: " + root.missingDependencies
+            text: root.t("Missing: %1", [root.missingDependencies])
             color: root.themeNegative
             font.pixelSize: 10
             Layout.fillWidth: true
             wrapMode: Text.Wrap
         }
         Controls.Button {
-            text: "Check"
+            text: root.t("Check")
             enabled: !root.dependenciesLoading
             onClicked: root.checkDependencies()
         }
@@ -118,10 +118,10 @@ ColumnLayout {
             anchors.leftMargin: 8
             anchors.rightMargin: 5
             spacing: 6
-            Text { Layout.fillWidth: true; text: "Device"; color: root.themeText; font.pixelSize: 10; font.bold: true }
-            Text { Layout.preferredWidth: 112; text: "MAC address"; color: root.themeText; font.pixelSize: 10; font.bold: true }
-            Text { Layout.preferredWidth: 44; text: "Ports"; color: root.themeText; font.pixelSize: 10; font.bold: true; horizontalAlignment: Text.AlignHCenter }
-            Text { Layout.preferredWidth: 44; text: "Monitor"; color: root.themeText; font.pixelSize: 10; font.bold: true; horizontalAlignment: Text.AlignHCenter }
+            Text { Layout.fillWidth: true; text: root.t("Device"); color: root.themeText; font.pixelSize: 10; font.bold: true }
+            Text { Layout.preferredWidth: 112; text: root.t("MAC address"); color: root.themeText; font.pixelSize: 10; font.bold: true }
+            Text { Layout.preferredWidth: 44; text: root.t("Ports"); color: root.themeText; font.pixelSize: 10; font.bold: true; horizontalAlignment: Text.AlignHCenter }
+            Text { Layout.preferredWidth: 44; text: root.t("Monitor"); color: root.themeText; font.pixelSize: 10; font.bold: true; horizontalAlignment: Text.AlignHCenter }
         }
     }
 
@@ -245,7 +245,7 @@ ColumnLayout {
                                         onClicked: root.togglePortExpand(hostRow.ipKey)
                                         Controls.ToolTip.visible: hovered
                                         Controls.ToolTip.delay: 500
-                                        Controls.ToolTip.text: hostRow.expanded ? "Hide port scan" : "Scan ports"
+                                        Controls.ToolTip.text: hostRow.expanded ? root.t("Hide port scan") : root.t("Scan ports")
                                     }
                                     // Accent frame while the panel of this device is open (Breeze shows no checked state here)
                                     Rectangle {
@@ -268,7 +268,7 @@ ColumnLayout {
                                         height: 26
                                         Controls.ToolTip.visible: hovered
                                         Controls.ToolTip.delay: 500
-                                        Controls.ToolTip.text: watchButton.text === "+" ? "Watch in Monitor" : "Stop watching"
+                                        Controls.ToolTip.text: watchButton.text === "+" ? root.t("Watch in Monitor") : root.t("Stop watching")
                                         text: {
                                             var watching = false
                                             for (var wi = 0; wi < root.watchedDevices.length; ++wi) {
@@ -292,7 +292,7 @@ ColumnLayout {
 
                             Rectangle { width: parent.width; height: 1; color: root.alpha(root.themeText, .08) }
 
-                            Text { text: "Scan TCP ports on " + hostRow.ipKey; color: root.themeText; font.pixelSize: 10; font.bold: true }
+                            Text { text: root.t("Scan TCP ports on %1", [hostRow.ipKey]); color: root.themeText; font.pixelSize: 10; font.bold: true }
 
                             // Port range stretches with the widget; the magnifier Scan button stays at the right edge
                             RowLayout {
@@ -303,7 +303,7 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 80
                                     text: hostRow.prange
-                                    placeholderText: "e.g. 8000-9000"
+                                    placeholderText: root.t("e.g. 8000-9000")
                                     font.pixelSize: 11
                                     selectByMouse: true
                                     onEditingFinished: root.setPortRange(hostRow.ipKey, text.trim())
@@ -314,14 +314,14 @@ ColumnLayout {
                                     Layout.preferredWidth: 36
                                     Layout.preferredHeight: rangeField.implicitHeight
                                     display: Controls.AbstractButton.IconOnly
-                                    text: "Start scan"
+                                    text: root.t("Start scan")
                                     icon.name: "edit-find"
                                     icon.width: 16
                                     icon.height: 16
                                     enabled: root.portScanIp === ""
                                     Controls.ToolTip.visible: hovered
                                     Controls.ToolTip.delay: 500
-                                    Controls.ToolTip.text: "Start scan"
+                                    Controls.ToolTip.text: root.t("Start scan")
                                     onClicked: { root.setPortRange(hostRow.ipKey, rangeField.text.trim()); root.runPortScan(hostRow.ipKey) }
                                 }
                             }
@@ -330,12 +330,12 @@ ColumnLayout {
                                 width: parent.width
                                 wrapMode: Text.Wrap
                                 text: hostRow.pstate === "error" ? hostRow.scan.error
-                                    : hostRow.pstate === "running" ? "Checking " + root.rangeCount(hostRow.prange) + " ports\u2026"
+                                    : hostRow.pstate === "running" ? root.t("Checking %1…", [root.tn("port", root.rangeCount(hostRow.prange))])
                                     : hostRow.pstate === "done" ? ((hostRow.scan.ports.length > 0
-                                        ? hostRow.scan.ports.length + " open \u00b7 " + hostRow.scan.scanned + " checked"
-                                        : "No open ports \u00b7 " + hostRow.scan.scanned + " checked")
+                                        ? root.t("%1 open · %2 checked", [hostRow.scan.ports.length, root.tn("port", hostRow.scan.scanned)])
+                                        : root.t("No open ports · %1 checked", [root.tn("port", hostRow.scan.scanned)]))
                                         + (hostRow.scan.secs > 0 ? " \u00b7 " + hostRow.scan.secs.toFixed(1) + " s" : ""))
-                                    : "Plain TCP connect, no root needed"
+                                    : root.t("Plain TCP connect, no root needed")
                                 color: hostRow.pstate === "error" ? root.themeNegative
                                     : hostRow.pstate === "running" ? root.themeHighlight
                                     : (hostRow.pstate === "done" && hostRow.scan.ports.length > 0) ? root.themePositive
@@ -402,12 +402,12 @@ ColumnLayout {
         Row {
             spacing: 4
             Rectangle { width: 7; height: 7; radius: 3.5; color: root.themePositive; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: "answers ping"; color: root.themeText; font.pixelSize: 9 }
+            Text { text: root.t("answers ping"); color: root.themeText; font.pixelSize: 9 }
         }
         Row {
             spacing: 4
             Rectangle { width: 7; height: 7; radius: 3.5; color: "#e0a030"; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: "ignores ping, found via ARP"; color: root.themeText; font.pixelSize: 9 }
+            Text { text: root.t("ignores ping, found via ARP"); color: root.themeText; font.pixelSize: 9 }
         }
     }
 }

@@ -1,4 +1,4 @@
-// My IP & Geo - Settings: which blocks the main view shows
+// My IP & Geo - Settings: which blocks the main view shows, and the interface language
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
@@ -29,7 +29,7 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 8
             Text {
-                text: "Settings"
+                text: root.t("Settings")
                 color: root.themeText
                 font.pixelSize: 16
                 font.bold: true
@@ -44,7 +44,7 @@ Rectangle {
         }
 
         Text {
-            text: "Main view blocks"
+            text: root.t("Main view blocks")
             color: root.themeText
             font.pixelSize: 13
             font.bold: true
@@ -53,9 +53,9 @@ Rectangle {
 
         Repeater {
             model: [
-                {key: "showSystem", text: "System load (CPU, memory, swap, disk)"},
-                {key: "showTraffic", text: "Traffic (totals and current speed)"},
-                {key: "showDrives", text: "External drives"}
+                {key: "showSystem", text: root.t("System load (CPU, memory, swap, disk)")},
+                {key: "showTraffic", text: root.t("Traffic (totals and current speed)")},
+                {key: "showDrives", text: root.t("External drives")}
             ]
             delegate: Controls.CheckBox {
                 Layout.fillWidth: true
@@ -69,12 +69,50 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             Layout.topMargin: 4
-            text: "The widget height follows the shown blocks and the number of connected drives."
+            text: root.t("The widget height follows the shown blocks and the number of connected drives.")
             color: root.themeText
             opacity: 0.85
             font.pixelSize: 11
             wrapMode: Text.WordWrap
         }
 
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            height: 1
+            color: root.alpha(root.themeText, 0.10)
+        }
+
+        Text {
+            text: root.t("Language")
+            color: root.themeText
+            font.pixelSize: 13
+            font.bold: true
+        }
+
+        Controls.ComboBox {
+            id: languageBox
+            Layout.fillWidth: true
+            Layout.preferredHeight: 32
+            model: root.languageOptions()
+            textRole: "label"
+            currentIndex: {
+                var options = root.languageOptions()
+                var current = root.settings.language || "system"
+                for (var i = 0; i < options.length; ++i)
+                    if (options[i].code === current) return i
+                return 0
+            }
+            onActivated: root.settings.language = root.languageOptions()[index].code
+        }
+
+        Text {
+            Layout.fillWidth: true
+            text: root.t("The language changes immediately. \"System\" follows the Plasma locale.")
+            color: root.themeText
+            opacity: 0.85
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
     }
 }

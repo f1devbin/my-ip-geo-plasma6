@@ -4,7 +4,7 @@ A compact KDE Plasma 6 widget for your public IP address and location, your loca
 
 It needs no root rights and nothing extra to install on Kubuntu: it only uses tools that are already there (curl, iproute2, ping, bash, Perl).
 
-**Version 6.1.61** · [Changelog](CHANGELOG.md) · [Download](https://github.com/f1devbin/my-ip-geo-plasma6/releases/latest) · [KDE Store](https://store.kde.org/p/2381682/)
+**Version 6.1.62** · [Changelog](CHANGELOG.md) · [Download](https://github.com/f1devbin/my-ip-geo-plasma6/releases/latest) · [KDE Store](https://store.kde.org/p/2381682/)
 
 <img src="screenshots/main.png" width="411" alt="Main view: public IP, location, provider, CPU / memory / swap, traffic, external drives">
 
@@ -20,7 +20,7 @@ It needs no root rights and nothing extra to install on Kubuntu: it only uses to
 
 **External drives.** Every partition of a USB or removable drive as a tile: name and label (sdb1 · KINGSTON), size and whether it is mounted. A click on a mounted drive opens it in the file manager; the tooltip shows the model, filesystem, mount point and free space. The system disk and internal disks are not listed.
 
-**Settings** (the ⚙ button). Show or hide the system load, traffic and drives blocks. The widget height follows the shown blocks and the number of drives.
+**Settings** (the ⚙ button). Show or hide the system load, traffic and drives blocks. The widget height follows the shown blocks and the number of drives. The interface language can be set to **System**, English, Deutsch, Français, Español, Italiano, Português, 中文 or Русский; the change applies immediately, without restarting Plasma.
 
 **Footer.** Uptime and a link to this repository.
 
@@ -55,6 +55,14 @@ No root rights, capabilities or background services.
 ## Install
 
 **From the KDE Store.** Right-click the desktop → **Add Widgets…** → **Get New Widgets** → **Download New Plasma Widgets…**, search for **My IP and Geo** and click **Install**. The store page: [store.kde.org/p/2381682](https://store.kde.org/p/2381682/).
+
+**After an update from the KDE Store, restart Plasma** so it loads the new QML files:
+
+```bash
+systemctl --user restart plasma-plasmashell.service
+```
+
+Signing out and back in does the same; a full reboot is not needed. Without the restart the widget keeps running the old version until the next login.
 
 **From GitHub.**
 
@@ -104,7 +112,7 @@ tests/runtime-check.sh   # the widget running in Plasma 6 on a virtual display: 
 
 Install a local build with `kpackagetool6 -t Plasma/Applet -i dist/my-ip-geo-plasma6-v*.zip` (or `-u` to update).
 
-Layout: `package/` is the Plasma package: `metadata.json`; `contents/ui/main.qml` (state, logic, main view and header) with one file per tools tab next to it (`ScannerTab.qml`, `SubnetTab.qml`, `DiagnosticsTab.qml`, `SpeedTab.qml`, `AppsTab.qml`, `MonitorTab.qml`, `HardwareTab.qml`, `SettingsPanel.qml`); the helper scripts in `contents/code/`.
+Layout: `package/` is the Plasma package: `metadata.json`; `contents/ui/main.qml` (state, logic, main view and header) with one file per tools tab next to it (`ScannerTab.qml`, `SubnetTab.qml`, `DiagnosticsTab.qml`, `SpeedTab.qml`, `AppsTab.qml`, `MonitorTab.qml`, `HardwareTab.qml`, `SettingsPanel.qml`); `contents/ui/i18n.js` (the UI translations); the helper scripts in `contents/code/`.
 
 GitHub Actions runs the unit tests and the run-time check on every push and pull request, and a 30-minute run-time check every week. A release is one step: Actions → Release → Run workflow with the new version; it moves the "Unreleased" changelog section to that version, tests, builds, tags and publishes the package. After that the new `.plasmoid` is uploaded to the [KDE Store page](https://store.kde.org/p/2381682/) (Edit Product → Files, and the version in Basics), so Plasma's "Get New Widgets" offers the update.
 
@@ -117,3 +125,13 @@ MIT, see [LICENSE](LICENSE).
 ## По-русски
 
 Виджет KDE Plasma 6: внешний IP и геолокация, сетевые интерфейсы, сканер сети, калькулятор подсетей, speedtest и статус VPN.
+
+Язык интерфейса переключается в настройках виджета (⚙): **Система**, English, Deutsch, Français, Español, Italiano, Português, 中文 или Русский. Язык меняется сразу, перезапуск Plasma не нужен.
+
+**После обновления из KDE Store перезапустите Plasma**, чтобы он загрузил новые QML-файлы:
+
+```bash
+systemctl --user restart plasma-plasmashell.service
+```
+
+Можно также выйти из сеанса и войти снова; полная перезагрузка не требуется. Без перезапуска виджет продолжит работать в старой версии до следующего входа.

@@ -6,6 +6,7 @@ import org.kde.plasma.plasmoid
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasma5support as Plasma5Support
+import "i18n.js" as I18n
 
 PlasmoidItem {
     id: root
@@ -48,7 +49,7 @@ PlasmoidItem {
     property string drivesSignature: ""
     property var appTraffic: []
     property var appExpanded: ({})
-    property string appTrafficStatus: "Ready"
+    property string appTrafficStatus: ""
     property string appRatesState: ""
     // Traffic per process name: since boot (apps), wall-clock hours (hours), 2-minute chunks of the
     // last hour (recent) and the last time each name had traffic (seen). Saved with the boot id.
@@ -222,6 +223,37 @@ PlasmoidItem {
         property bool showDrives: true
         // Background traffic accounting per application (the KDE System Monitor helper runs all the time)
         property bool trackApps: true
+        // Interface language: "system" follows the Plasma locale, otherwise en/de/fr/es/it/pt/zh/ru
+        property string language: "system"
+    }
+
+    // The language actually used by t()/tn(). Changing Settings -> Language updates every
+    // translated binding immediately; no plasmashell restart is needed.
+    readonly property string activeLanguage: root.resolveLanguage(appSettings.language)
+
+    function systemLanguage() {
+        return I18n.normalize(String(Qt.locale().name || "en"))
+    }
+
+    function resolveLanguage(code) {
+        return (!code || code === "system") ? root.systemLanguage() : I18n.normalize(code)
+    }
+
+    function t(key, args) {
+        return I18n.text(root.activeLanguage, key, args)
+    }
+
+    function tn(key, n, args) {
+        return I18n.plural(root.activeLanguage, key, n, args)
+    }
+
+    function languageOptions() {
+        var options = [{code: "system", label: root.t("System") + " (" + I18n.languageName(root.systemLanguage()) + ")"}]
+        for (var i = 0; i < I18n.SUPPORTED.length; ++i) {
+            var code = I18n.SUPPORTED[i]
+            options.push({code: code, label: I18n.languageName(code)})
+        }
+        return options
     }
 
     Plasmoid.icon: "/icon.png"
@@ -270,7 +302,7 @@ PlasmoidItem {
             r.ip = ""
         }
         r.ok = r.ip !== ""
-        if (!r.ok) r.error = src === "none" || src === "" ? "No connection to the IP services (ipwho.is, ipapi.co, Cloudflare)" : "Unreadable answer from " + src
+        if (!r.ok) r.error = src === "none" || src === "" ? root.t("No connection to the IP services (ipwho.is, ipapi.co, Cloudflare)") : root.t("Unreadable answer from %1", [src])
         return r
     }
 
@@ -279,10 +311,10 @@ PlasmoidItem {
         var days = Math.floor(s / 86400); s %= 86400
         var hours = Math.floor(s / 3600); s %= 3600
         var minutes = Math.floor(s / 60)
-        if (days > 0) return days + "d " + hours + "h " + minutes + "m"
-        if (hours > 0) return hours + "h " + minutes + "m"
-        if (minutes > 0) return minutes + "m"
-        return "<1m"
+        if (days > 0) return root.t("%1d %2h %3m", [days, hours, minutes])
+        if (hours > 0) return root.t("%1h %2m", [hours, minutes])
+        if (minutes > 0) return root.t("%1m", [minutes])
+        return root.t("<1m")
     }
 
     function flag(code) {
@@ -344,15 +376,15 @@ PlasmoidItem {
         if (!item) return []
         var rows = []
         if (item.ipv4 && item.ipv4.length) {
-            rows.push({header: item.ipv4.length > 1 ? "IPv4  \u00b7  " + item.ipv4.length + " addresses" : "IPv4"})
+            rows.push({header: item.ipv4.length > 1 ? root.t("IPv4 · %1", [root.tn("address", item.ipv4.length)]) : "IPv4"})
             for (var i = 0; i < item.ipv4.length; ++i)
                 rows.push({addr: item.ipv4[i] + "/" + item.ipv4Prefix[i], mask: root.plainMask(item.ipv4Prefix[i]), fam: 4})
         }
         if (item.ipv6 && item.ipv6.length) {
-            rows.push({header: item.ipv6.length > 1 ? "IPv6  \u00b7  " + item.ipv6.length + " addresses" : "IPv6"})
+            rows.push({header: item.ipv6.length > 1 ? root.t("IPv6 · %1", [root.tn("address", item.ipv6.length)]) : "IPv6"})
             for (var j = 0; j < item.ipv6.length; ++j) {
                 var row = {addr: item.ipv6[j] + "/" + item.ipv6Prefix[j], mask: "", fam: 6}
-                if (root.isLinkLocal6(item.ipv6[j])) row.note = "link-local"
+                if (root.isLinkLocal6(item.ipv6[j])) row.note = root.t("link-local")
                 rows.push(row)
             }
         }
@@ -376,7 +408,7 @@ PlasmoidItem {
         if (v4 && v6) return "IPv4 + IPv6"
         if (v4) return "IPv4"
         if (v6) return "IPv6"
-        return linkLocal ? "IPv6 link-local" : ""
+        return linkLocal ? root.t("IPv6 link-local") : ""
     }
 
     function activeInterface() {
@@ -490,19 +522,19 @@ PlasmoidItem {
     // What the address is for: private, loopback, link-local, carrier-grade NAT, ...
     function ipv4Scope(ip) {
         var n = ip >>> 0
-        if (n === 0xFFFFFFFF) return "Broadcast"
-        if ((n >>> 24) === 0) return "This network · 0.0.0.0/8"
-        if ((n >>> 24) === 10) return "Private · 10.0.0.0/8"
-        if (n >= 0xAC100000 && n <= 0xAC1FFFFF) return "Private · 172.16.0.0/12"
-        if (n >= 0xC0A80000 && n <= 0xC0A8FFFF) return "Private · 192.168.0.0/16"
-        if ((n >>> 24) === 127) return "Loopback · 127.0.0.0/8"
-        if (n >= 0xA9FE0000 && n <= 0xA9FEFFFF) return "Link-local · 169.254.0.0/16"
-        if (n >= 0x64400000 && n <= 0x647FFFFF) return "Carrier-grade NAT · 100.64.0.0/10"
+        if (n === 0xFFFFFFFF) return root.t("Broadcast")
+        if ((n >>> 24) === 0) return root.t("This network · %1", ["0.0.0.0/8"])
+        if ((n >>> 24) === 10) return root.t("Private · %1", ["10.0.0.0/8"])
+        if (n >= 0xAC100000 && n <= 0xAC1FFFFF) return root.t("Private · %1", ["172.16.0.0/12"])
+        if (n >= 0xC0A80000 && n <= 0xC0A8FFFF) return root.t("Private · %1", ["192.168.0.0/16"])
+        if ((n >>> 24) === 127) return root.t("Loopback · %1", ["127.0.0.0/8"])
+        if (n >= 0xA9FE0000 && n <= 0xA9FEFFFF) return root.t("Link-local · %1", ["169.254.0.0/16"])
+        if (n >= 0x64400000 && n <= 0x647FFFFF) return root.t("Carrier-grade NAT · %1", ["100.64.0.0/10"])
         if ((n >= 0xC0000200 && n <= 0xC00002FF) || (n >= 0xC6336400 && n <= 0xC63364FF) ||
-            (n >= 0xCB007100 && n <= 0xCB0071FF)) return "Documentation"
-        if (n >= 0xE0000000 && n <= 0xEFFFFFFF) return "Multicast · 224.0.0.0/4"
-        if (n >= 0xF0000000) return "Reserved · 240.0.0.0/4"
-        return "Public"
+            (n >= 0xCB007100 && n <= 0xCB0071FF)) return root.t("Documentation")
+        if (n >= 0xE0000000 && n <= 0xEFFFFFFF) return root.t("Multicast · %1", ["224.0.0.0/4"])
+        if (n >= 0xF0000000) return root.t("Reserved · %1", ["240.0.0.0/4"])
+        return root.t("Public")
     }
 
     // The classful letter, kept for network courses rather than for routing
@@ -539,14 +571,14 @@ PlasmoidItem {
     function subnetRows(info) {
         if (!info) return []
         return [
-            {k: "Network", v: root.ipv4Text(info.network) + "/" + info.prefix},
-            {k: "Netmask", v: root.ipv4Text(info.mask)},
-            {k: "Wildcard", v: root.ipv4Text(info.wildcard)},
-            {k: "Hosts", v: root.ipv4Text(info.first) + " – " + root.ipv4Text(info.last)},
-            {k: "Broadcast", v: root.ipv4Text(info.broadcast)},
-            {k: "Addresses", v: info.total + " (" + info.usable + " usable)"},
-            {k: "Type", v: info.scope + " · Class " + info.klass},
-            {k: "Binary", v: info.binary}
+            {k: root.t("Network"), v: root.ipv4Text(info.network) + "/" + info.prefix},
+            {k: root.t("Netmask"), v: root.ipv4Text(info.mask)},
+            {k: root.t("Wildcard"), v: root.ipv4Text(info.wildcard)},
+            {k: root.t("Hosts"), v: root.ipv4Text(info.first) + " – " + root.ipv4Text(info.last)},
+            {k: root.t("Broadcast"), v: root.ipv4Text(info.broadcast)},
+            {k: root.t("Addresses"), v: root.t("%1 (%2 usable)", [info.total, info.usable])},
+            {k: root.t("Type"), v: info.scope + " · " + root.t("Class %1", [info.klass])},
+            {k: root.t("Binary"), v: info.binary}
         ]
     }
 
@@ -571,7 +603,7 @@ PlasmoidItem {
         var parsed = root.parseSubnetInput(text)
         if (!parsed) {
             root.subnetResult = null
-            root.subnetError = "Enter an IPv4 address like 192.168.1.10/24 or 192.168.1.10/255.255.255.0"
+            root.subnetError = root.t("Enter an IPv4 address like 192.168.1.10/24 or 192.168.1.10/255.255.255.0")
             root.subnetSplit = null
             return
         }
@@ -654,9 +686,9 @@ PlasmoidItem {
 
     function scanLabel(ip) {
         for (var i = 0; i < root.localItems.length; ++i)
-            if (root.localItems[i].ipv4.indexOf(ip) !== -1) return "This device"
+            if (root.localItems[i].ipv4.indexOf(ip) !== -1) return root.t("This device")
         for (var k in root.gatewayMap)
-            if (root.gatewayMap.hasOwnProperty(k) && root.gatewayMap[k] === ip) return "Router"
+            if (root.gatewayMap.hasOwnProperty(k) && root.gatewayMap[k] === ip) return root.t("Router")
         return ""
     }
 
@@ -664,12 +696,12 @@ PlasmoidItem {
     // Cached entries (STALE) do not count: the scan re-validates them, gone devices end up FAILED.
     function parseScan(text, cidr) {
         var out = String(text || "")
-        if (out.indexOf("__BADCIDR__") !== -1) return {error: "Invalid network address", hosts: []}
+        if (out.indexOf("__BADCIDR__") !== -1) return {error: root.t("Invalid network address"), hosts: []}
         var big = out.match(/__TOOBIG__ (\d+)/)
-        if (big) return {error: "Network too large (" + big[1] + " addresses, max 4096 = /20)", hosts: []}
-        if (out.indexOf("__NEIGH__") === -1) return {error: "Scan failed", hosts: []}
+        if (big) return {error: root.t("Network too large (%1 addresses, max 4096 = /20)", [big[1]]), hosts: []}
+        if (out.indexOf("__NEIGH__") === -1) return {error: root.t("Scan failed"), hosts: []}
         var m = String(cidr).match(/^(\d+\.\d+\.\d+\.\d+)(?:\/(\d+))?$/)
-        if (!m) return {error: "Invalid network address", hosts: []}
+        if (!m) return {error: root.t("Invalid network address"), hosts: []}
         var bits = m[2] === undefined ? 32 : parseInt(m[2])
         var mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0
         var net = (root.ipToInt(m[1]) & mask) >>> 0
@@ -709,7 +741,7 @@ PlasmoidItem {
         var m = String(cidr || "").match(/\/(\d+)$/)
         var bits = m ? +m[1] : 32
         var n = bits >= 31 ? Math.pow(2, 32 - bits) : Math.pow(2, 32 - bits) - 2
-        return "Scanning " + n + " address" + (n === 1 ? "" : "es") + "…"
+        return root.t("Scanning %1…", [root.tn("address", n)])
     }
 
     function runNetworkScan() {
@@ -717,11 +749,11 @@ PlasmoidItem {
         var cidr = String(scanCidr || "").trim()
         var m = cidr.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/)
         if (!m || +m[1] > 255 || +m[2] > 255 || +m[3] > 255 || +m[4] > 255 || (m[5] !== undefined && +m[5] > 32)) {
-            scanStatus = "Enter a network like 192.168.1.0/24"
+            scanStatus = root.t("Enter a network like 192.168.1.0/24")
             return
         }
         if (m[5] !== undefined && +m[5] < 20) {
-            scanStatus = "Too large: use /20 or smaller"
+            scanStatus = root.t("Too large: use /20 or smaller")
             return
         }
         scanLoading = true
@@ -774,7 +806,7 @@ PlasmoidItem {
     function runPortScan(ip) {
         if (root.portScanIp !== "") return
         var spec = root.portSpec(ip)
-        if (spec === "") { root.setPortScan(ip, {state: "error", error: "Enter a range like 1-1024"}); return }
+        if (spec === "") { root.setPortScan(ip, {state: "error", error: root.t("Enter a range like 1-1024")}); return }
         var safeIp = String(ip).replace(/[^0-9a-fA-F:.]/g, "")
         if (!safeIp) return
         root.portScanIp = ip
@@ -793,7 +825,7 @@ PlasmoidItem {
             else if (f[0] === "OPEN" && f[1]) out.ports.push({port: +f[1], service: f[2] || ""})
             else if (f[0] === "DONE") out.done = true
             else if (f[0] === "TIME") out.secs = parseFloat(f[1]) || 0
-            else if (f[0] === "ERROR") out.error = lines[i].substring(6).trim() || "scan failed"
+            else if (f[0] === "ERROR") out.error = lines[i].substring(6).trim() || root.t("scan failed")
         }
         return out
     }
@@ -826,7 +858,7 @@ PlasmoidItem {
     // Returns false (and sets monitorError) when the text is not one IP address
     function addWatchedDevice(ip, mac) {
         var safeIp = root.normalizeIp(ip)
-        if (!safeIp) { root.monitorError = "Not an IP address: enter one address like 192.168.1.10"; return false }
+        if (!safeIp) { root.monitorError = root.t("Not an IP address: enter one address like 192.168.1.10"); return false }
         root.monitorError = ""
         var list = root.watchedDevices.slice(0)
         for (var i = 0; i < list.length; ++i) if (list[i].ip === safeIp) return true
@@ -1298,7 +1330,7 @@ PlasmoidItem {
         var ip4 = main && main.addrs.length ? main.addrs[0] : ""
 
         // Internet first: other steps use it ("router ignores ping" when the internet still works)
-        var s4 = step("internet", "Internet")
+        var s4 = step("internet", root.t("Internet"))
         var net = {ok: false, avg: -1, jitter: -1, loss: -1, target: ""}
         var webOk = !!(W && W.rc === 0 && W.code >= 200 && W.code < 400)
         var portal = !!(W && W.portal > 0 && W.portal !== 204)
@@ -1314,37 +1346,37 @@ PlasmoidItem {
                 net = {ok: true, avg: best.ping.avg, jitter: best.ping.jitter, loss: sent > 0 ? Math.round((sent - recv) * 100 / sent) : 0, target: best.ip}
                 s4.status = net.loss >= 5 || net.avg >= 150 || net.jitter >= 30 ? "warn" : "ok"
                 s4.value = root.fmtMs(net.avg)
-                s4.detail = best.ip + " · jitter " + root.fmtMs(net.jitter) + " · " + net.loss + "% loss"
+                s4.detail = root.t("%1 · jitter %2 · %3% loss", [best.ip, root.fmtMs(net.jitter), net.loss])
             } else if (I.tcp && I.tcp.connect > 0 && !(portal && !webOk)) {
                 net.ok = true
                 s4.status = "ok"
                 s4.value = root.fmtMs(I.tcp.connect * 1000)
-                s4.detail = "Ping is blocked on this network · TCP to 1.1.1.1 works"
+                s4.detail = root.t("Ping is blocked on this network · TCP to 1.1.1.1 works")
             } else if (portal && !webOk) {
                 // Behind a sign-in page only the portal answers, a TCP connection proves nothing
                 s4.status = "warn"
-                s4.value = "Blocked"
-                s4.detail = "Traffic is held by the sign-in page"
+                s4.value = root.t("Blocked")
+                s4.detail = root.t("Traffic is held by the sign-in page")
             } else if (webOk) {
                 net.ok = true
                 s4.status = "ok"
-                s4.value = "OK"
-                s4.detail = "Ping is blocked on this network · websites work"
+                s4.value = root.t("OK")
+                s4.detail = root.t("Ping is blocked on this network · websites work")
             } else {
                 s4.status = "fail"
-                s4.value = "No reply"
+                s4.value = root.t("No reply")
                 var why = I.targets.length ? (I.targets[0].ping.from || I.targets[0].ping.error) : ""
-                s4.detail = "1.1.1.1 and 8.8.8.8 do not answer" + (why ? " · " + why : "")
+                s4.detail = root.t("1.1.1.1 and 8.8.8.8 do not answer") + (why ? " · " + why : "")
             }
         }
 
-        var s1 = step("link", "Connection")
+        var s1 = step("link", root.t("Connection"))
         var wifiWeak = null
         if (L) {
             if (!L.routes4.length && !L.routes6.length) {
                 s1.status = "fail"
-                s1.value = "Offline"
-                s1.detail = "No network connection (no default route)"
+                s1.value = root.t("Offline")
+                s1.detail = root.t("No network connection (no default route)")
             } else if (main) {
                 var parts = []
                 s1.status = "ok"
@@ -1352,9 +1384,9 @@ PlasmoidItem {
                     var w = main.wifi || {ssid: "", freq: 0, dbm: null, signal: -1, rate: 0, chan: ""}
                     // Same percentage as the network applet when NetworkManager reports one
                     var q = w.signal >= 0 ? w.signal : (w.dbm !== null ? root.wifiQuality(w.dbm) : -1)
-                    s1.value = "Wi-Fi" + (q >= 0 ? " " + q + "%" : "")
+                    s1.value = q >= 0 ? root.t("Wi-Fi %1%", [q]) : root.t("Wi-Fi")
                     if (w.ssid) parts.push("“" + w.ssid + "”")
-                    if (w.freq > 0) parts.push((w.freq >= 5925 ? "6 GHz" : (w.freq >= 4900 ? "5 GHz" : "2.4 GHz")) + (w.chan ? " ch " + w.chan : ""))
+                    if (w.freq > 0) parts.push((w.freq >= 5925 ? root.t("6 GHz") : (w.freq >= 4900 ? root.t("5 GHz") : root.t("2.4 GHz"))) + (w.chan ? " " + root.t("ch %1", [w.chan]) : ""))
                     if (w.dbm !== null) parts.push(w.dbm + " dBm")
                     if (w.rate > 0) parts.push(Math.round(w.rate) + " Mbit/s")
                     if ((w.dbm !== null && w.dbm <= -76) || (w.dbm === null && q >= 0 && q < 40)) {
@@ -1362,45 +1394,45 @@ PlasmoidItem {
                         wifiWeak = {dbm: w.dbm, q: q}
                     }
                 } else if (main.kind === "ethernet") {
-                    s1.value = "Ethernet" + (main.speed > 0 ? " " + (main.speed >= 1000 ? (main.speed / 1000) + " Gbit/s" : main.speed + " Mbit/s") : "")
-                    if (main.duplex === "half") { parts.push("half duplex"); s1.status = "warn" }
-                } else if (main.kind === "mobile") s1.value = "Mobile"
-                else if (main.kind === "ppp") s1.value = "PPP"
-                else if (main.kind === "bridge") s1.value = "Bridge"
-                else if (main.kind === "vpn") s1.value = "VPN tunnel"
-                else s1.value = "Connected"
+                    s1.value = root.t("Ethernet") + (main.speed > 0 ? " " + (main.speed >= 1000 ? (main.speed / 1000) + " Gbit/s" : main.speed + " Mbit/s") : "")
+                    if (main.duplex === "half") { parts.push(root.t("half duplex")); s1.status = "warn" }
+                } else if (main.kind === "mobile") s1.value = root.t("Mobile")
+                else if (main.kind === "ppp") s1.value = root.t("PPP")
+                else if (main.kind === "bridge") s1.value = root.t("Bridge")
+                else if (main.kind === "vpn") s1.value = root.t("VPN tunnel")
+                else s1.value = root.t("Connected")
                 parts.push(main.dev + (ip4 ? " " + ip4 : ""))
-                if (L.nm === "portal") { parts.push("sign-in required"); s1.status = "warn" }
+                if (L.nm === "portal") { parts.push(root.t("sign-in required")); s1.status = "warn" }
                 s1.detail = parts.join(" · ")
             } else {
                 s1.status = "ok"
-                s1.value = "Connected"
+                s1.value = root.t("Connected")
                 s1.detail = L.routes4.length ? L.routes4[0].dev : L.routes6[0].dev
             }
         }
 
-        var s2 = step("gateway", "Router")
+        var s2 = step("gateway", root.t("Router"))
         if (G) {
             if (G.none) {
                 s2.status = "info"
                 s2.value = "—"
-                s2.detail = L && !L.routes4.length && !L.routes6.length ? "No default gateway" : "Point-to-point link: no router to check"
+                s2.detail = L && !L.routes4.length && !L.routes6.length ? root.t("No default gateway") : root.t("Point-to-point link: no router to check")
             } else if (G.ping.recv > 0) {
                 s2.status = G.ping.loss >= 20 || G.ping.avg >= 100 ? "warn" : "ok"
                 s2.value = root.fmtMs(G.ping.avg)
-                s2.detail = G.gw + " · " + Math.round(G.ping.loss) + "% loss"
+                s2.detail = root.t("%1 · %2% loss", [G.gw, Math.round(G.ping.loss)])
             } else if (G.neigh === "REACHABLE" || net.ok || webOk) {
                 s2.status = "ok"
-                s2.value = "OK"
-                s2.detail = G.gw + " · does not answer ping, but is reachable"
+                s2.value = root.t("OK")
+                s2.detail = root.t("%1 · does not answer ping, but is reachable", [G.gw])
             } else {
                 s2.status = "fail"
-                s2.value = "No reply"
-                s2.detail = G.gw + " does not respond"
+                s2.value = root.t("No reply")
+                s2.detail = root.t("%1 does not respond", [G.gw])
             }
         }
 
-        var s3 = step("dns", "DNS")
+        var s3 = step("dns", root.t("DNS"))
         var dnsFail = false, dnsWarn = ""
         if (N) {
             var servers = []
@@ -1418,47 +1450,46 @@ PlasmoidItem {
                 var ms = N.nx && (N.nx.rc === 0 || N.nx.rc === 2) ? N.nx.ms : N.lookup.ms
                 s3.status = "ok"
                 s3.value = root.fmtMs(ms)
-                s3.detail = srv ? "Servers: " + srv : "Names are resolved"
+                s3.detail = srv ? root.t("Servers: %1", [srv]) : root.t("Names are resolved")
                 if (N.nx && N.nx.rc === 0 && N.nx.addr) {
                     s3.status = "warn"
                     dnsWarn = "hijack"
-                    s3.detail = "Answers for names that do not exist" + (srv ? " · " + srv : "")
+                    s3.detail = root.t("Answers for names that do not exist") + (srv ? " · " + srv : "")
                 } else if (ms >= 500) {
                     s3.status = "warn"
                     dnsWarn = "slow"
-                    s3.detail = "Slow lookups" + (srv ? " · " + srv : "")
+                    s3.detail = root.t("Slow lookups") + (srv ? " · " + srv : "")
                 }
             } else {
                 dnsFail = true
                 var rc = N.lookup ? N.lookup.rc : -1
                 s3.status = "fail"
-                s3.value = rc === 124 ? "No answer" : "Failed"
-                s3.detail = (rc === 124 ? "DNS server does not answer" : (rc === 2 ? "Names are not found" : "Lookup failed")) + (srv ? " · " + srv : "")
-                if (N.doh === "ok") s3.detail += " · 1.1.1.1 works"
+                s3.value = rc === 124 ? root.t("No answer") : root.t("Failed")
+                s3.detail = (rc === 124 ? root.t("DNS server does not answer") : (rc === 2 ? root.t("Names are not found") : root.t("Lookup failed"))) + (srv ? " · " + srv : "")
+                if (N.doh === "ok") s3.detail += " · " + root.t("1.1.1.1 works")
             }
         }
 
-        var s5 = step("web", "Websites")
+        var s5 = step("web", root.t("Websites"))
         var v6Delay = 0
         if (W) {
             if (webOk) {
                 s5.status = W.total > 3 ? "warn" : "ok"
                 s5.value = root.fmtMs(W.total * 1000)
-                s5.detail = "HTTPS · DNS " + Math.round(W.dns * 1000) + " · connect " + Math.round(Math.max(0, W.connect - W.dns) * 1000)
-                    + " · TLS " + Math.round(Math.max(0, W.tls - W.connect) * 1000) + " · reply " + Math.round(Math.max(0, W.ttfb - W.tls) * 1000) + " ms"
+                s5.detail = root.t("HTTPS · DNS %1 · connect %2 · TLS %3 · reply %4 ms", [Math.round(W.dns * 1000), Math.round(Math.max(0, W.connect - W.dns) * 1000), Math.round(Math.max(0, W.tls - W.connect) * 1000), Math.round(Math.max(0, W.ttfb - W.tls) * 1000)])
                 // Connected over IPv4, but much later than an IPv4-only request: IPv6 was tried first and failed
                 if (W.v4 && W.v4.code >= 200 && W.v4.code < 400 && W.ip && W.ip.indexOf(":") === -1) {
                     var extra = (W.connect - W.dns) - (W.v4.connect - W.v4.dns)
                     if (extra >= 0.15) {
                         v6Delay = Math.round(extra * 1000)
                         s5.status = "warn"
-                        s5.detail += " · failed IPv6 attempts +" + v6Delay + " ms"
+                        s5.detail += " · " + root.t("failed IPv6 attempts +%1 ms", [v6Delay])
                     }
                 }
             } else {
                 s5.status = "fail"
-                s5.value = portal ? "Sign-in" : "Failed"
-                s5.detail = portal ? "The network shows a sign-in page" : (W.err ? W.err.replace(/ after \d+ ms/, "") : "HTTP " + W.code)
+                s5.value = portal ? root.t("Sign-in") : root.t("Failed")
+                s5.detail = portal ? root.t("The network shows a sign-in page") : (W.err ? W.err.replace(/ after \d+ ms/, "") : root.t("HTTP %1", [W.code]))
             }
         }
 
@@ -1477,7 +1508,7 @@ PlasmoidItem {
 
         // Detail tiles
         var tiles = []
-        var tIp = {key: "web", title: "Public IP", status: busy("web") ? "running" : "pending", value: busy("web") ? "…" : "—", detail: ""}
+        var tIp = {key: "web", title: root.t("Public IP"), status: busy("web") ? "running" : "pending", value: busy("web") ? "…" : "—", detail: ""}
         if (W) {
             if (webOk && W.trace.ip) {
                 tIp.status = "info"
@@ -1489,7 +1520,7 @@ PlasmoidItem {
                 tIp.detail = ipd.join(" · ")
             } else {
                 tIp.status = "info"
-                tIp.detail = "Unavailable"
+                tIp.detail = root.t("Unavailable")
             }
         }
         tiles.push(tIp)
@@ -1499,46 +1530,46 @@ PlasmoidItem {
         if (V6) {
             var v6Works = !!((V6.ping && V6.ping.recv > 0) || V6.pub)
             var v6Global = V6.addrs.filter(function(a) { return /^[23]/.test(a) })
-            if (!V6.addrs.length) { t6.status = "info"; t6.value = "Not provided"; t6.detail = "No IPv6 address from the network" }
-            else if (vpnFull && V6.egress && isVpn(V6.egress) && !v6Works) { t6.status = "info"; t6.value = "Blocked by VPN"; t6.detail = "The VPN stops IPv6 so it cannot leak around the tunnel" }
-            else if (!v6Global.length && !v6Works) { t6.status = "info"; t6.value = "Not provided"; t6.detail = "Only a local address (" + V6.addrs[0].replace(/\/\d+$/, "") + ")" }
-            else if (!V6.routes) { t6.status = "info"; t6.value = "No route"; t6.detail = V6.addrs[0] }
+            if (!V6.addrs.length) { t6.status = "info"; t6.value = root.t("Not provided"); t6.detail = root.t("No IPv6 address from the network") }
+            else if (vpnFull && V6.egress && isVpn(V6.egress) && !v6Works) { t6.status = "info"; t6.value = root.t("Blocked by VPN"); t6.detail = root.t("The VPN stops IPv6 so it cannot leak around the tunnel") }
+            else if (!v6Global.length && !v6Works) { t6.status = "info"; t6.value = root.t("Not provided"); t6.detail = root.t("Only a local address (%1)", [V6.addrs[0].replace(/\/\d+$/, "")]) }
+            else if (!V6.routes) { t6.status = "info"; t6.value = root.t("No route"); t6.detail = V6.addrs[0] }
             else if (v6Works && vpnFull && V6.egress && !isVpn(V6.egress)) {
                 // IPv4 goes through the VPN, IPv6 around it: sites see the real address
-                t6.status = "warn"; t6.value = "Bypasses VPN"; t6.detail = "IPv6 leaves through " + V6.egress + ", not the VPN"; v6Leak = true
+                t6.status = "warn"; t6.value = root.t("Bypasses VPN"); t6.detail = root.t("IPv6 leaves through %1, not the VPN", [V6.egress]); v6Leak = true
             }
-            else if (V6.ping && V6.ping.recv > 0) { t6.status = "ok"; t6.value = "Works · " + root.fmtMs(V6.ping.avg); t6.detail = V6.pub || V6.addrs[0] }
-            else if (V6.pub) { t6.status = "ok"; t6.value = "Works"; t6.detail = V6.pub }
-            else if (vpnFull) { t6.status = "info"; t6.value = "Blocked by VPN"; t6.detail = "The VPN stops IPv6 so it cannot leak around the tunnel" }
-            else { t6.status = "warn"; t6.value = "No connection"; t6.detail = "Address set, IPv6 traffic fails"; v6Broken = true }
+            else if (V6.ping && V6.ping.recv > 0) { t6.status = "ok"; t6.value = root.t("Works · %1", [root.fmtMs(V6.ping.avg)]); t6.detail = V6.pub || V6.addrs[0] }
+            else if (V6.pub) { t6.status = "ok"; t6.value = root.t("Works"); t6.detail = V6.pub }
+            else if (vpnFull) { t6.status = "info"; t6.value = root.t("Blocked by VPN"); t6.detail = root.t("The VPN stops IPv6 so it cannot leak around the tunnel") }
+            else { t6.status = "warn"; t6.value = root.t("No connection"); t6.detail = root.t("Address set, IPv6 traffic fails"); v6Broken = true }
         }
         tiles.push(t6)
 
         var tv = {key: "link", title: "VPN", status: busy("link") ? "running" : "pending", value: busy("link") ? "…" : "—", detail: ""}
         if (L) {
-            if (!vpns.length) { tv.status = "info"; tv.value = "Off"; tv.detail = "No VPN connection" }
+            if (!vpns.length) { tv.status = "info"; tv.value = root.t("Off"); tv.detail = root.t("No VPN connection") }
             else {
                 tv.status = "ok"
                 // The tunnel that carries the internet traffic first
                 var main0 = vpns[0]
                 for (var vv = 0; vv < vpns.length; ++vv) if (L.egress && vpns[vv].dev === L.egress.dev) main0 = vpns[vv]
                 tv.value = root.diagVpnName(main0, L.nmNames, L.apps) + (vpns.length > 1 ? " +" + (vpns.length - 1) : "")
-                tv.detail = vpnFull ? "Internet traffic goes through the VPN" : "Internet traffic goes around the VPN"
+                tv.detail = vpnFull ? root.t("Internet traffic goes through the VPN") : root.t("Internet traffic goes around the VPN")
             }
         }
         tiles.push(tv)
 
-        var tm = {key: "mtu", title: "Path MTU", status: busy("mtu") ? "running" : "pending", value: busy("mtu") ? "…" : "—", detail: ""}
+        var tm = {key: "mtu", title: root.t("Path MTU"), status: busy("mtu") ? "running" : "pending", value: busy("mtu") ? "…" : "—", detail: ""}
         var mtuSmall = false
         if (M) {
             if (M.pmtu > 0) {
                 tm.status = M.pmtu < 1280 ? "warn" : "info"
                 mtuSmall = M.pmtu < 1280
-                tm.value = (M.exact ? "" : "≥ ") + M.pmtu + " bytes"
-                tm.detail = M.dev ? M.dev + " MTU " + M.devMtu : ""
+                tm.value = root.t("%1 bytes", [(M.exact ? "" : "≥ ") + M.pmtu])
+                tm.detail = M.dev ? root.t("%1 MTU %2", [M.dev, M.devMtu]) : ""
             } else {
                 tm.status = "info"
-                tm.detail = "Unknown: ping gets no answer"
+                tm.detail = root.t("Unknown: ping gets no answer")
             }
         }
         tiles.push(tm)
@@ -1549,53 +1580,53 @@ PlasmoidItem {
         for (var c = 0; c < root.diagChecks.length; ++c) if (d[root.diagChecks[c]]) done++
         var anyResult = done > 0
         if (running) {
-            verdict = {status: "running", title: "Checking the connection…", hint: done + " of " + root.diagChecks.length + " checks done"}
+            verdict = {status: "running", title: root.t("Checking the connection…"), hint: root.t("%1 of %2 checks done", [done, root.diagChecks.length])}
         } else if (!anyResult) {
-            verdict = {status: "pending", title: "Not checked yet", hint: "Checks the adapter, router, DNS, internet and websites in about 5 seconds."}
+            verdict = {status: "pending", title: root.t("Not checked yet"), hint: root.t("Checks the adapter, router, DNS, internet and websites in about 5 seconds.")}
         } else if (s1.status === "fail") {
-            verdict = {status: "fail", title: "No network connection", hint: "Connect to Wi-Fi or plug in the network cable."}
+            verdict = {status: "fail", title: root.t("No network connection"), hint: root.t("Connect to Wi-Fi or plug in the network cable.")}
         } else if (s2.status === "fail" && !net.ok) {
-            verdict = {status: "fail", title: "Router does not respond", hint: "The router" + (G && G.gw ? " " + G.gw : "") + " does not answer. Restart the router or check the cable / Wi-Fi."}
+            verdict = {status: "fail", title: root.t("Router does not respond"), hint: G && G.gw ? root.t("The router %1 does not answer. Restart the router or check the cable / Wi-Fi.", [G.gw]) : root.t("The router does not answer. Restart the router or check the cable / Wi-Fi.")}
         } else if (!net.ok && !webOk) {
             verdict = portal
-                ? {status: "warn", title: "Sign-in required", hint: "This network shows a sign-in page. Open any website in the browser and sign in."}
-                : {status: "fail", title: "No internet access", hint: "The router answers, but the internet does not. Check the router's internet connection or call the provider."}
+                ? {status: "warn", title: root.t("Sign-in required"), hint: root.t("This network shows a sign-in page. Open any website in the browser and sign in.")}
+                : {status: "fail", title: root.t("No internet access"), hint: root.t("The router answers, but the internet does not. Check the router's internet connection or call the provider.")}
         } else if (dnsFail) {
-            verdict = {status: "fail", title: "DNS does not work", hint: "Websites do not open by name. " + (N && N.doh === "ok" ? "Cloudflare DNS 1.1.1.1 works: set it as DNS server or restart the router." : "Restart the router or set DNS to 1.1.1.1.")}
+            verdict = {status: "fail", title: root.t("DNS does not work"), hint: root.t("Websites do not open by name. %1", [N && N.doh === "ok" ? root.t("Cloudflare DNS 1.1.1.1 works: set it as DNS server or restart the router.") : root.t("Restart the router or set DNS to 1.1.1.1.")])}
         } else if (!webOk && s5.status === "fail") {
             verdict = portal
-                ? {status: "warn", title: "Sign-in required", hint: "This network shows a sign-in page. Open any website in the browser and sign in."}
-                : {status: "fail", title: "Websites do not open", hint: "HTTPS fails" + (W && W.err ? ": " + W.err : "") + "." + (W && W.ntp === "no" ? " The system clock is not synchronized." : " Check VPN, proxy or firewall.")}
+                ? {status: "warn", title: root.t("Sign-in required"), hint: root.t("This network shows a sign-in page. Open any website in the browser and sign in.")}
+                : {status: "fail", title: root.t("Websites do not open"), hint: root.t("HTTPS fails%1.%2", [W && W.err ? ": " + W.err : "", W && W.ntp === "no" ? " " + root.t("The system clock is not synchronized.") : " " + root.t("Check VPN, proxy or firewall.")])}
         } else if (wifiWeak) {
-            verdict = {status: "warn", title: "Weak Wi-Fi signal", hint: "Signal " + (wifiWeak.dbm !== null ? wifiWeak.dbm + " dBm, " : "") + wifiWeak.q + "%. Move closer to the router, use 5 GHz or a cable."}
+            verdict = {status: "warn", title: root.t("Weak Wi-Fi signal"), hint: root.t("Signal %1%2. Move closer to the router, use 5 GHz or a cable.", [(wifiWeak.dbm !== null ? wifiWeak.dbm + " dBm, " : ""), wifiWeak.q])}
         } else if (s4.status === "warn") {
             verdict = net.loss >= 5
-                ? {status: "warn", title: "Unstable connection", hint: net.loss + "% of pings to the internet are lost: calls and games may stutter."}
+                ? {status: "warn", title: root.t("Unstable connection"), hint: root.t("%1% of pings to the internet are lost: calls and games may stutter.", [net.loss])}
                 : (net.avg >= 150
-                    ? {status: "warn", title: "High latency", hint: "Ping to " + net.target + " is " + root.fmtMs(net.avg) + "."}
-                    : {status: "warn", title: "Unstable latency", hint: "Jitter " + root.fmtMs(net.jitter) + ": calls and games may stutter."})
+                    ? {status: "warn", title: root.t("High latency"), hint: root.t("Ping to %1 is %2.", [net.target, root.fmtMs(net.avg)])}
+                    : {status: "warn", title: root.t("Unstable latency"), hint: root.t("Jitter %1: calls and games may stutter.", [root.fmtMs(net.jitter)])})
         } else if (s2.status === "warn") {
-            verdict = {status: "warn", title: "Unstable link to the router", hint: s2.detail + ", " + s2.value + " average."}
+            verdict = {status: "warn", title: root.t("Unstable link to the router"), hint: root.t("%1, %2 average.", [s2.detail, s2.value])}
         } else if (dnsWarn === "hijack") {
-            verdict = {status: "warn", title: "DNS gives fake answers", hint: "Your DNS server answers for names that do not exist. Consider DNS 1.1.1.1."}
+            verdict = {status: "warn", title: root.t("DNS gives fake answers"), hint: root.t("Your DNS server answers for names that do not exist. Consider DNS 1.1.1.1.")}
         } else if (dnsWarn === "slow") {
-            verdict = {status: "warn", title: "Slow DNS", hint: "An uncached lookup takes " + s3.value + ": websites open slowly. Try DNS 1.1.1.1."}
+            verdict = {status: "warn", title: root.t("Slow DNS"), hint: root.t("An uncached lookup takes %1: websites open slowly. Try DNS 1.1.1.1.", [s3.value])}
         } else if (v6Delay > 0) {
-            verdict = {status: "warn", title: "IPv6 slows down new connections", hint: "Every new connection first tries IPv6, which does not work here: +" + v6Delay + " ms. "
-                + (vpnFull ? "The VPN blocks IPv6: turn on its IPv6 support or turn IPv6 off while it is connected." : "Fix IPv6 on the router or turn it off in the network settings.")}
+            verdict = {status: "warn", title: root.t("IPv6 slows down new connections"), hint: root.t("Every new connection first tries IPv6, which does not work here: +%1 ms. %2", [v6Delay,
+                vpnFull ? root.t("The VPN blocks IPv6: turn on its IPv6 support or turn IPv6 off while it is connected.") : root.t("Fix IPv6 on the router or turn it off in the network settings.")])}
         } else if (s5.status === "warn") {
-            verdict = {status: "warn", title: "Websites respond slowly", hint: "A small HTTPS request took " + s5.value + "."}
+            verdict = {status: "warn", title: root.t("Websites respond slowly"), hint: root.t("A small HTTPS request took %1.", [s5.value])}
         } else if (v6Leak) {
-            verdict = {status: "warn", title: "IPv6 bypasses the VPN", hint: "IPv6 traffic leaves through " + V6.egress + ": websites can see your real IPv6 address. Turn IPv6 off or enable the VPN's leak protection."}
+            verdict = {status: "warn", title: root.t("IPv6 bypasses the VPN"), hint: root.t("IPv6 traffic leaves through %1: websites can see your real IPv6 address. Turn IPv6 off or enable the VPN's leak protection.", [V6.egress])}
         } else if (v6Broken) {
-            verdict = {status: "warn", title: "IPv6 does not work", hint: "An IPv6 address is set, but IPv6 traffic fails: some apps may be slow."}
+            verdict = {status: "warn", title: root.t("IPv6 does not work"), hint: root.t("An IPv6 address is set, but IPv6 traffic fails: some apps may be slow.")}
         } else if (W && W.ntp === "no") {
-            verdict = {status: "warn", title: "Clock not synchronized", hint: "Secure websites may fail when the system time is wrong."}
+            verdict = {status: "warn", title: root.t("Clock not synchronized"), hint: root.t("Secure websites may fail when the system time is wrong.")}
         } else if (mtuSmall) {
-            verdict = {status: "warn", title: "Very small MTU", hint: "Packets larger than " + (M ? M.pmtu : 0) + " bytes do not pass."}
+            verdict = {status: "warn", title: root.t("Very small MTU"), hint: root.t("Packets larger than %1 bytes do not pass.", [M ? M.pmtu : 0])}
         } else {
-            var quality = !net.ok || net.avg < 0 ? "" : (net.loss === 0 && net.avg < 30 && net.jitter < 5 ? "Excellent" : (net.loss < 2 && net.avg < 60 && net.jitter < 10 ? "Good" : (net.loss < 5 && net.avg < 120 && net.jitter < 25 ? "Fair" : "Poor")))
-            verdict = {status: "ok", title: "Everything works", hint: quality ? "Quality: " + quality + " · " + root.fmtMs(net.avg) + " · jitter " + root.fmtMs(net.jitter) + " · " + net.loss + "% loss" : "Adapter, router, DNS, internet and websites answer."}
+            var quality = !net.ok || net.avg < 0 ? "" : (net.loss === 0 && net.avg < 30 && net.jitter < 5 ? root.t("Excellent") : (net.loss < 2 && net.avg < 60 && net.jitter < 10 ? root.t("Good") : (net.loss < 5 && net.avg < 120 && net.jitter < 25 ? root.t("Fair") : root.t("Poor"))))
+            verdict = {status: "ok", title: root.t("Everything works"), hint: quality ? root.t("Quality: %1 · %2 · jitter %3 · %4% loss", [quality, root.fmtMs(net.avg), root.fmtMs(net.jitter), net.loss]) : root.t("Adapter, router, DNS, internet and websites answer.")}
         }
         return {steps: [s1, s2, s3, s4, s5], tiles: tiles, route: d.route || [], verdict: verdict}
     }
@@ -1603,7 +1634,7 @@ PlasmoidItem {
     function refreshAppTraffic() {
         if (root.toolsTab !== 4 || !featurePanel.visible || root.appTrafficLoading) return
         root.appTrafficLoading = true
-        root.appTrafficStatus = "Reading active connections…"
+        root.appTrafficStatus = root.t("Reading active connections…")
         // Connections via ss, then a 3 s per-process traffic sample from KDE System Monitor's helper
         appTrafficApi.connectSource("sh -c 'echo __TCP__; ss -Htnp state established 2>/dev/null || echo __FAIL__; echo __UDP__; ss -Hunp 2>/dev/null || echo __FAIL__; echo __RATES__; for h in /usr/lib/*/libexec/ksysguard/ksgrd_network_helper /usr/libexec/ksysguard/ksgrd_network_helper /usr/lib/libexec/ksysguard/ksgrd_network_helper; do [ -x \"$h\" ] || continue; timeout 3 \"$h\" 2>/dev/null; echo __RC__$?; break; done'")
     }
@@ -1742,7 +1773,7 @@ PlasmoidItem {
     function appDisplayName(name) {
         var n = String(name || "").trim()
         var names = {
-            "?": "Ended processes",
+            "?": root.t("Ended processes"),
             "chrome": "Chromium", "chromium": "Chromium", "chromium-browse": "Chromium",
             "firefox": "Firefox", "firefox-bin": "Firefox", "Web Content": "Firefox", "Isolated Web Co": "Firefox",
             "Socket Process": "Firefox", "WebExtensions": "Firefox", "Privileged Cont": "Firefox",
@@ -1754,7 +1785,7 @@ PlasmoidItem {
             "packagekitd": "PackageKit", "claude-desktop": "Claude"
         }
         if (names.hasOwnProperty(n)) return names[n]
-        return n || "Unknown"
+        return n || root.t("Unknown")
     }
 
     // Traffic per application since boot. KDE's helper only sees traffic while it runs, so it runs
@@ -1990,11 +2021,11 @@ PlasmoidItem {
         var rows = root.buildAppRows(root.appProcs, root.appRatesNow, usage, root.appLastSeen(root.appStore))
         var rx = 0, tx = 0, count = 0
         for (var n in usage) if (usage.hasOwnProperty(n) && usage[n].rx + usage[n].tx > 0) { rx += usage[n].rx; tx += usage[n].tx; count++ }
-        var title = root.appPeriod === "hour" ? "Last hour" : (root.appPeriod === "boot" ? "Since boot" : "Last 24 hours")
+        var title = root.appPeriod === "hour" ? root.t("Last hour") : (root.appPeriod === "boot" ? root.t("Since boot") : root.t("Last 24 hours"))
         var span = root.appPeriod === "hour" ? 3600000 : (root.appPeriod === "day" ? 24 * 3600000 : 0)
-        if (span && root.appStore.start > now - span) title += " (counted since " + root.clockText(root.appStore.start, now) + ")"
-        root.appPeriodSummary = count ? title + ": ↓ " + root.formatBytes(rx) + "  ↑ " + root.formatBytes(tx) + " · " + count + " app" + (count === 1 ? "" : "s")
-                                      : title + ": no traffic counted yet"
+        if (span && root.appStore.start > now - span) title += " " + root.t("(counted since %1)", [root.clockText(root.appStore.start, now)])
+        root.appPeriodSummary = count ? root.t("%1: ↓ %2  ↑ %3 · %4", [title, root.formatBytes(rx), root.formatBytes(tx), root.tn("app", count)])
+                                      : root.t("%1: no traffic counted yet", [title])
         var present = {}
         for (var i = 0; i < rows.length; ++i) present[rows[i].key] = true
         var kept = {}
@@ -2016,21 +2047,21 @@ PlasmoidItem {
         var hm = two(t.getHours()) + ":" + two(t.getMinutes())
         if (t.toDateString() === new Date(now).toDateString()) return hm
         var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-        return t.getDate() + " " + months[t.getMonth()] + " " + hm
+        return t.getDate() + " " + root.t(months[t.getMonth()]) + " " + hm
     }
 
     // "last active 14:05" while the application is idle; empty while it is busy (the speed is shown then)
     function appActivity(row, now) {
         if (row.rx > 0 || row.tx > 0) return ""
         if (!row.seen) return ""
-        return "last active " + root.clockText(row.seen, now)
+        return root.t("last active %1", [root.clockText(row.seen, now)])
     }
 
     // Detail line of an application that is connected but moved no data in the period
     function appIdleText(row, period, now) {
-        var when = period === "hour" ? "in the last hour" : (period === "boot" ? "since boot" : "in the last 24 hours")
+        var when = period === "hour" ? root.t("in the last hour") : (period === "boot" ? root.t("since boot") : root.t("in the last 24 hours"))
         var last = root.appActivity(row, now)
-        return "No traffic " + when + (last !== "" ? " · " + last : "")
+        return root.t("No traffic %1", [when]) + (last !== "" ? " · " + last : "")
     }
 
     function runSpeedTest() {
@@ -2049,7 +2080,7 @@ PlasmoidItem {
         speedSamplePrev = ({})
         speedSampleTime = 0
         speedPhase = phase
-        speedStatus = phase === "ping" ? "Measuring ping…" : (phase === "download" ? "Measuring download…" : "Measuring upload…")
+        speedStatus = phase === "ping" ? root.t("Measuring ping…") : (phase === "download" ? root.t("Measuring download…") : root.t("Measuring upload…"))
         root.speedRunSeq += 1
         var cmd = "sh " + codePath("speedtest.sh") + " " + (phase === "download" ? "down" : (phase === "upload" ? "up" : "ping")) + " " + root.runTag(root.speedRunSeq)
         Qt.callLater(function() { speedApi.connectSource(cmd) })
@@ -2064,7 +2095,7 @@ PlasmoidItem {
             speedStatus = error
         } else {
             speedPhase = "done"
-            speedStatus = speedDownMbps < 0 || speedUpMbps < 0 ? "Completed with errors" : "Completed"
+            speedStatus = speedDownMbps < 0 || speedUpMbps < 0 ? root.t("Completed with errors") : root.t("Completed")
         }
     }
 
@@ -2231,27 +2262,27 @@ PlasmoidItem {
         if (sys) {
             // Lenovo keeps the name in "version" (ThinkPad T490) and a type number in "product"
             var named = /[A-Za-z]{3}/.test(sys[3] || "") && !/^(rev|ver|version|type)\b/i.test(sys[3])
-            row(rows, "Model", named ? join([sys[1], sys[3]], " ") + (sys[2] ? " (" + sys[2] + ")" : "") : join([sys[1], sys[2]], " "))
-            row(rows, "Type", sys[4])
+            row(rows, root.t("Model"), named ? join([sys[1], sys[3]], " ") + (sys[2] ? " (" + sys[2] + ")" : "") : join([sys[1], sys[2]], " "))
+            row(rows, root.t("Type"), sys[4])
         }
-        if (board) row(rows, "Motherboard", join([join([board[1], board[2]], " "), board[3]], " · "))
-        if (bios) row(rows, "Firmware", join([bios[4], join([bios[1], bios[2]], " "), bios[3]], " · "))
-        if (os) { row(rows, "System", os[1]); row(rows, "Kernel", join([os[2], os[3]], " · ")) }
-        if (rows.length) out.push({title: "Computer", icon: "computer", rows: rows, tiles: []})
+        if (board) row(rows, root.t("Motherboard"), join([join([board[1], board[2]], " "), board[3]], " · "))
+        if (bios) row(rows, root.t("Firmware"), join([bios[4], join([bios[1], bios[2]], " "), bios[3]], " · "))
+        if (os) { row(rows, root.t("System"), os[1]); row(rows, root.t("Kernel"), join([os[2], os[3]], " · ")) }
+        if (rows.length) out.push({title: root.t("Computer"), icon: "computer", rows: rows, tiles: []})
 
         // Processor
         var cpu = one("CPU")
         if (cpu && cpu[1]) {
             rows = []
-            row(rows, "Model", cpu[1].replace(/\((R|TM)\)/gi, "").replace(/\s+CPU\s+/, " ").replace(/\s+/g, " "))
+            row(rows, root.t("Model"), cpu[1].replace(/\((R|TM)\)/gi, "").replace(/\s+CPU\s+/, " ").replace(/\s+/g, " "))
             var cores = +cpu[3], threads = +cpu[4], sockets = +cpu[2]
-            row(rows, "Cores", join([cores + (cores === 1 ? " core" : " cores"), threads + (threads === 1 ? " thread" : " threads"),
-                                     sockets > 1 ? sockets + " sockets" : ""], " · "))
-            if (+cpu[5] > 0) row(rows, "Max frequency", (+cpu[5] / 1000).toFixed(2) + " GHz")
-            row(rows, "Cache", join([cpu[6] ? "L2 " + root.cacheSize(cpu[6]) : "", cpu[7] ? "L3 " + root.cacheSize(cpu[7]) : ""], " · "))
+            row(rows, root.t("Cores"), join([root.tn("core", cores), root.tn("thread", threads),
+                                     sockets > 1 ? root.tn("socket", sockets) : ""], " · "))
+            if (+cpu[5] > 0) row(rows, root.t("Max frequency"), (+cpu[5] / 1000).toFixed(2) + " GHz")
+            row(rows, root.t("Cache"), join([cpu[6] ? "L2 " + root.cacheSize(cpu[6]) : "", cpu[7] ? "L3 " + root.cacheSize(cpu[7]) : ""], " · "))
             var temps = all("TEMP")
-            for (i = 0; i < temps.length; ++i) if (temps[i][1] === "cpu" && temps[i][2] !== "") row(rows, "Temperature", temps[i][2] + " °C")
-            out.push({title: "Processor", icon: "cpu", rows: rows, tiles: []})
+            for (i = 0; i < temps.length; ++i) if (temps[i][1] === "cpu" && temps[i][2] !== "") row(rows, root.t("Temperature"), temps[i][2] + " °C")
+            out.push({title: root.t("Processor"), icon: "cpu", rows: rows, tiles: []})
         }
 
         // Memory: totals and one tile per slot
@@ -2268,24 +2299,24 @@ PlasmoidItem {
                     tiles.push({title: d[1], line1: join([root.memSize(size), d[3], d[7]], " "),
                                 line2: join([+d[4] > 0 ? d[4] + " MT/s" : "", join([d[5], d[6]], " ")], " · "), dim: false})
                 } else {
-                    tiles.push({title: d[1], line1: "Empty slot", line2: join([d[3], d[7]], " "), dim: true})
+                    tiles.push({title: d[1], line1: root.t("Empty slot"), line2: join([d[3], d[7]], " "), dim: true})
                 }
             }
-            if (installed > 0) row(rows, "Installed", join([root.memSize(installed), Object.keys(types).join(" + ")], " "))
-            row(rows, installed > 0 ? "Usable" : "Total", root.formatBytes(mem[1]))
+            if (installed > 0) row(rows, root.t("Installed"), join([root.memSize(installed), Object.keys(types).join(" + ")], " "))
+            row(rows, installed > 0 ? root.t("Usable") : root.t("Total"), root.formatBytes(mem[1]))
             var slots = +mem[2] > 0 ? +mem[2] : dimms.length
-            if (dimms.length) row(rows, "Slots", used + " of " + slots + " used" + (slots - used > 0 ? " · " + (slots - used) + " free" : ""))
-            if (+mem[3] > 0) row(rows, "Maximum", root.memSize(mem[3]))
-            if (mem[4] !== "yes") row(rows, "Modules", "This system does not report its memory modules without root rights")
-            out.push({title: "Memory", icon: "memory", rows: rows, tiles: tiles})
+            if (dimms.length) row(rows, root.t("Slots"), root.t("%1 of %2 used", [used, slots]) + (slots - used > 0 ? " · " + root.t("%1 free", [slots - used]) : ""))
+            if (+mem[3] > 0) row(rows, root.t("Maximum"), root.memSize(mem[3]))
+            if (mem[4] !== "yes") row(rows, root.t("Modules"), root.t("This system does not report its memory modules without root rights"))
+            out.push({title: root.t("Memory"), icon: "memory", rows: rows, tiles: tiles})
         }
 
         // Graphics and displays
         rows = []
         var gpus = all("GPU"), disp = all("DISPLAY")
-        for (i = 0; i < gpus.length; ++i) row(rows, gpus.length > 1 ? "Adapter " + (i + 1) : "Adapter", join([gpus[i][1], gpus[i][2] ? "driver " + gpus[i][2] : ""], " · "))
-        for (i = 0; i < disp.length; ++i) row(rows, disp.length > 1 ? "Display " + (i + 1) : "Display", join([disp[i][1], disp[i][2] ? disp[i][2].replace("x", " × ") : ""], " · "))
-        if (rows.length) out.push({title: "Graphics", icon: "video-display", rows: rows, tiles: []})
+        for (i = 0; i < gpus.length; ++i) row(rows, gpus.length > 1 ? root.t("Adapter %1", [i + 1]) : root.t("Adapter"), join([gpus[i][1], gpus[i][2] ? root.t("driver %1", [gpus[i][2]]) : ""], " · "))
+        for (i = 0; i < disp.length; ++i) row(rows, disp.length > 1 ? root.t("Display %1", [i + 1]) : root.t("Display"), join([disp[i][1], disp[i][2] ? disp[i][2].replace("x", " × ") : ""], " · "))
+        if (rows.length) out.push({title: root.t("Graphics"), icon: "video-display", rows: rows, tiles: []})
 
         // Storage: a tile per disk
         var disks = all("DISK")
@@ -2299,17 +2330,17 @@ PlasmoidItem {
                 if (ext) external += 1; else internal += 1
                 sum += +k[2]
                 tiles.push({title: k[1] + " · " + root.driveSize(k[2]),
-                            line1: join([k[3] + (ext && k[4] !== "usb" ? " · removable" : ""), h && h[2] !== "" ? h[2] + " °C" : ""], " · "),
+                            line1: join([k[3] + (ext && k[4] !== "usb" ? " · " + root.t("removable") : ""), h && h[2] !== "" ? h[2] + " °C" : ""], " · "),
                             line2: k[5] || "", dim: false})
                 // The drive's own SMART verdict (as udisks last read it), hours of operation, reallocated sectors
                 if (h && h[3] !== "")
-                    row(healthRows, k[1] + " health", join([h[3] === "failing" ? "FAILING: back up your data" : "Healthy",
-                        +h[4] > 0 ? h[4] + " h powered on" : "", h[5] !== "" ? h[5] + (h[5] === "1" ? " bad sector" : " bad sectors") : ""], " · "))
+                    row(healthRows, root.t("%1 health", [k[1]]), join([h[3] === "failing" ? root.t("FAILING: back up your data") : root.t("Healthy"),
+                        +h[4] > 0 ? root.t("%1 h powered on", [h[4]]) : "", h[5] !== "" ? root.tn("badSector", +h[5]) : ""], " · "))
             }
-            row(rows, "Disks", join([disks.length + (disks.length === 1 ? " disk" : " disks"),
-                                     external > 0 ? internal + " internal, " + external + " external" : "", root.driveSize(sum) + " in total"], " · "))
+            row(rows, root.t("Disks"), join([root.tn("disk", disks.length),
+                                     external > 0 ? root.t("%1 internal, %2 external", [internal, external]) : "", root.t("%1 in total", [root.driveSize(sum)])], " · "))
             rows = rows.concat(healthRows)
-            out.push({title: "Storage", icon: "drive-harddisk", rows: rows, tiles: tiles})
+            out.push({title: root.t("Storage"), icon: "drive-harddisk", rows: rows, tiles: tiles})
         }
 
         // Network adapters
@@ -2317,8 +2348,8 @@ PlasmoidItem {
         if (nets.length) {
             rows = []
             for (i = 0; i < nets.length; ++i)
-                row(rows, nets[i][1], join([nets[i][2], nets[i][3], nets[i][4] ? "driver " + nets[i][4] : "", +nets[i][5] > 0 ? nets[i][5] + " Mbit/s" : ""], " · "))
-            out.push({title: "Network adapters", icon: "network-wired", rows: rows, tiles: []})
+                row(rows, nets[i][1], join([nets[i][2], nets[i][3], nets[i][4] ? root.t("driver %1", [nets[i][4]]) : "", +nets[i][5] > 0 ? nets[i][5] + " Mbit/s" : ""], " · "))
+            out.push({title: root.t("Network adapters"), icon: "network-wired", rows: rows, tiles: []})
         }
 
         // Batteries
@@ -2326,20 +2357,20 @@ PlasmoidItem {
         for (i = 0; i < bats.length; ++i) {
             var b = bats[i]
             rows = []
-            row(rows, "Model", join([join([b[2], b[3]], " "), b[4]], " · "))
-            if (+b[6] > 0 && +b[5] > 0) row(rows, "Capacity", b[6] + " of " + b[5] + " Wh · " + Math.round(100 * b[6] / b[5]) + "% of new")
-            else if (+b[6] > 0) row(rows, "Capacity", b[6] + " Wh")
-            if (+b[7] > 0) row(rows, "Cycles", b[7])
-            row(rows, "State", join([b[8], b[9] !== "" ? b[9] + "%" : ""], " · "))
-            out.push({title: bats.length > 1 ? "Battery " + b[1] : "Battery", icon: "battery", rows: rows, tiles: []})
+            row(rows, root.t("Model"), join([join([b[2], b[3]], " "), b[4]], " · "))
+            if (+b[6] > 0 && +b[5] > 0) row(rows, root.t("Capacity"), root.t("%1 of %2 Wh · %3% of new", [b[6], b[5], Math.round(100 * b[6] / b[5])]))
+            else if (+b[6] > 0) row(rows, root.t("Capacity"), b[6] + " Wh")
+            if (+b[7] > 0) row(rows, root.t("Cycles"), b[7])
+            row(rows, root.t("State"), join([root.t(b[8]), b[9] !== "" ? b[9] + "%" : ""], " · "))
+            out.push({title: bats.length > 1 ? root.t("Battery %1", [b[1]]) : root.t("Battery"), icon: "battery", rows: rows, tiles: []})
         }
 
         // Sound cards
         var audio = all("AUDIO")
         if (audio.length) {
             rows = []
-            for (i = 0; i < audio.length; ++i) row(rows, audio.length > 1 ? "Card " + (i + 1) : "Card", audio[i][1])
-            out.push({title: "Audio", icon: "audio-card", rows: rows, tiles: []})
+            for (i = 0; i < audio.length; ++i) row(rows, audio.length > 1 ? root.t("Card %1", [i + 1]) : root.t("Card"), audio[i][1])
+            out.push({title: root.t("Audio"), icon: "audio-card", rows: rows, tiles: []})
         }
         return out
     }
@@ -2427,12 +2458,12 @@ PlasmoidItem {
 
     // One row of the system bars: label, load in percent (-1 = unknown) and the value text
     function sysRow(i, cpu, memUsed, memTotal, swapUsed, swapTotal, diskUsed, diskAvail, diskSize) {
-        if (i === 0) return {label: "CPU", pct: cpu, text: cpu >= 0 ? Math.round(cpu) + "%" : "—"}
-        if (i === 1) return {label: "Memory", pct: memTotal > 0 ? 100 * memUsed / memTotal : -1, text: root.usageText(memUsed, memTotal)}
-        if (i === 2) return {label: "Swap", pct: swapTotal > 0 ? 100 * swapUsed / swapTotal : -1,
-                text: swapTotal > 0 ? root.usageText(swapUsed, swapTotal) : (swapUsed >= 0 ? "no swap" : "—")}
+        if (i === 0) return {label: root.t("CPU"), pct: cpu, text: cpu >= 0 ? Math.round(cpu) + "%" : "—"}
+        if (i === 1) return {label: root.t("Memory"), pct: memTotal > 0 ? 100 * memUsed / memTotal : -1, text: root.usageText(memUsed, memTotal)}
+        if (i === 2) return {label: root.t("Swap"), pct: swapTotal > 0 ? 100 * swapUsed / swapTotal : -1,
+                text: swapTotal > 0 ? root.usageText(swapUsed, swapTotal) : (swapUsed >= 0 ? root.t("no swap") : "—")}
         // System disk (the filesystem of /): used of the disk size, the same way as memory and swap
-        return {label: "Disk", pct: diskUsed >= 0 && diskSize > 0 ? 100 * diskUsed / diskSize : -1, text: root.usageText(diskUsed, diskSize)}
+        return {label: root.t("Disk"), pct: diskUsed >= 0 && diskSize > 0 ? 100 * diskUsed / diskSize : -1, text: root.usageText(diskUsed, diskSize)}
     }
 
     // Run tag in a command string. Plasma5Support's DataSource keeps an entry in its "data" map for
@@ -2488,13 +2519,13 @@ PlasmoidItem {
         if (!d) return ""
         var s = [d.name + (d.label ? " · " + d.label : "") + " · " + root.formatBytes(d.size)]
         if (d.model) s.push(d.model + (d.tran ? " (" + d.tran.toUpperCase() + ")" : ""))
-        if (d.fstype) s.push("Filesystem: " + d.fstype)
+        if (d.fstype) s.push(root.t("Filesystem: %1", [d.fstype]))
         if (d.mounted) {
-            s.push("Mounted at " + d.mount)
-            if (d.used >= 0 && d.avail >= 0) s.push("Used " + root.formatBytes(d.used) + " · free " + root.formatBytes(d.avail))
-            s.push("Click to open")
+            s.push(root.t("Mounted at %1", [d.mount]))
+            if (d.used >= 0 && d.avail >= 0) s.push(root.t("Used %1 · free %2", [root.formatBytes(d.used), root.formatBytes(d.avail)]))
+            s.push(root.t("Click to open"))
         } else {
-            s.push("Not mounted")
+            s.push(root.t("Not mounted"))
         }
         return s.join("\n")
     }
@@ -2674,7 +2705,7 @@ PlasmoidItem {
             var out = String(data.stdout || "")
             if (root.speedPhase === "ping") {
                 var p = root.parseSpeedPing(out)
-                if (!p) { root.finishSpeedTest("Cloudflare is not reachable"); return }
+                if (!p) { root.finishSpeedTest(root.t("Cloudflare is not reachable")); return }
                 root.speedPingMs = p.ping
                 root.speedJitterMs = p.jitter
                 root.speedServer = p.colo
@@ -2801,7 +2832,7 @@ PlasmoidItem {
         var rows = root.parseAppConnections(cut >= 0 ? out.substring(0, cut) : out)
         if (rows === null) {
             // Keep the last good list on screen
-            root.appTrafficStatus = "Could not read connections · " + Qt.formatTime(new Date(), "HH:mm:ss")
+            root.appTrafficStatus = root.t("Could not read connections · %1", [Qt.formatTime(new Date(), "HH:mm:ss")])
             root.appTrafficLoading = false
             return
         }
@@ -2813,7 +2844,7 @@ PlasmoidItem {
         var connected = {}
         var apps = 0
         for (var i = 0; i < rows.length; ++i) if (!connected[rows[i].display]) { connected[rows[i].display] = true; apps++ }
-        root.appTrafficStatus = (apps ? apps + " connected now" : "No connections now") + " · " + Qt.formatTime(new Date(), "HH:mm:ss")
+        root.appTrafficStatus = (apps ? root.t("%1 connected now", [apps]) : root.t("No connections now")) + " · " + Qt.formatTime(new Date(), "HH:mm:ss")
         root.appTrafficLoading = false
     } }
     Plasma5Support.DataSource { id: dependencyApi; engine:"executable"; onNewData:function(source,data){dependencyApi.disconnectSource(source);var out=String(data.stdout||"").trim();root.missingDependencies=out.replace(/^\s+|\s+$/g,"").replace(/\n+/g," ");var pkgs=root.missingDependencies.trim().split(/\s+/).filter(function(x){return x});root.installCommand=pkgs.length?"sudo apt install "+pkgs.join(" "):"";root.dependenciesLoading=false} }
@@ -2825,7 +2856,7 @@ PlasmoidItem {
             var r = root.parseScan(data.stdout, root.scanRunCidr)
             if (r.error) { root.scanStatus = r.error; return }
             root.scanHosts = r.hosts
-            root.scanStatus = r.hosts.length + " device" + (r.hosts.length === 1 ? "" : "s") + " · " + Qt.formatTime(new Date(), "HH:mm:ss")
+            root.scanStatus = root.tn("device", r.hosts.length) + " · " + Qt.formatTime(new Date(), "HH:mm:ss")
             var ips = []
             for (var i = 0; i < r.hosts.length; ++i) ips.push(r.hosts[i].ip)
             if (ips.length) scanNamesApi.connectSource("sh " + root.codePath("netscan.sh") + " names " + ips.join(" "))
@@ -2856,7 +2887,7 @@ PlasmoidItem {
             if (!ip) return
             var r = root.parsePortScan(data.stdout)
             if (r.error) { root.setPortScan(ip, {state: "error", error: r.error}); return }
-            if (!r.done) { root.setPortScan(ip, {state: "error", error: "Scan did not finish"}); return }
+            if (!r.done) { root.setPortScan(ip, {state: "error", error: root.t("Scan did not finish")}); return }
             root.setPortScan(ip, {state: "done", scanned: r.scanned, ports: r.ports, error: "", secs: r.secs})
         }
     }
@@ -2870,7 +2901,7 @@ PlasmoidItem {
             var ip = root.portScanIp
             root.portScanIp = ""
             root.portScanSource = ""
-            if (ip) root.setPortScan(ip, {state: "error", error: "Scan did not finish"})
+            if (ip) root.setPortScan(ip, {state: "error", error: root.t("Scan did not finish")})
         }
     }
     Plasma5Support.DataSource { id: monitorApi; engine:"executable"; onNewData:function(source,data){
@@ -2889,8 +2920,8 @@ PlasmoidItem {
             var item=list[j]; var next=states[item.ip]||"DOWN"; var old=item.status||"Unknown"
             item.status=next; item.via=next==="UP"?(via[item.ip]||""):""; item.lastCheck=Qt.formatTime(new Date(),"HH:mm:ss")
             if(old!=="Unknown" && old!==next){
-                var title="Network device status changed"
-                var body=item.ip+" is now "+(next==="UP"?"online":"offline")
+                var title=root.t("Network device status changed")
+                var body=root.t("%1 is now %2", [item.ip, next==="UP"?root.t("online"):root.t("offline")])
                 monitorNotifyApi.connectSource("sh "+root.codePath("notify.sh")+" '"+title+"' '"+body.replace(/'/g," ")+"' "+root.codePath("../icon.png"))
             }
         }
@@ -2972,7 +3003,7 @@ font.pixelSize:13 }
                     color: root.alpha(root.themeText, 0.035)
                     Text {
                         anchors.fill: parent
-                        text: "Public IP"
+                        text: root.t("Public IP")
                         color: root.themeText
                         font.pixelSize: 14
                         horizontalAlignment: Text.AlignHCenter
@@ -2995,7 +3026,7 @@ font.pixelSize:13 }
                     color: root.alpha(root.themeText, 0.035)
                     Text {
                         anchors.fill: parent
-                        text: "Local IPs"
+                        text: root.t("Local IPs")
                         color: root.themeText
                         font.pixelSize: 14
                         horizontalAlignment: Text.AlignHCenter
@@ -3060,7 +3091,7 @@ font.pixelSize:13 }
 
                         TextEdit {
                             Layout.fillWidth: true
-                            text: "Country: " + root.country
+                            text: root.t("Country: %1", [root.country])
                             color: root.themeText
                             readOnly: true
                             selectByMouse: true
@@ -3071,7 +3102,7 @@ font.pixelSize:13 }
                         }
                         TextEdit {
                             Layout.fillWidth: true
-                            text: "Location: " + root.city + (root.region !== "—" ? ", " + root.region : "")
+                            text: root.t("Location: %1", [root.city + (root.region !== "—" ? ", " + root.region : "")])
                             color: root.themeText
                             readOnly: true
                             selectByMouse: true
@@ -3082,7 +3113,7 @@ font.pixelSize:13 }
                         }
                         TextEdit {
                             Layout.fillWidth: true
-                            text: "Coordinates: " + root.latitude + ", " + root.longitude
+                            text: root.t("Coordinates: %1", [root.latitude + ", " + root.longitude])
                             color: root.themeText
                             readOnly: true
                             selectByMouse: true
@@ -3093,7 +3124,7 @@ font.pixelSize:13 }
                         }
                         TextEdit {
                             Layout.fillWidth: true
-                            text: "Provider: " + root.provider
+                            text: root.t("Provider: %1", [root.provider])
                             color: root.themeText
                             readOnly: true
                             selectByMouse: true
@@ -3104,7 +3135,7 @@ font.pixelSize:13 }
                         }
                         TextEdit {
                             Layout.fillWidth: true
-                            text: "ASN: " + root.asn
+                            text: root.t("ASN: %1", [root.asn])
                             color: root.themeText
                             readOnly: true
                             selectByMouse: true
@@ -3115,7 +3146,7 @@ font.pixelSize:13 }
                         }
                         TextEdit {
                             Layout.fillWidth: true
-                            text: "Time zone: " + root.timezone
+                            text: root.t("Time zone: %1", [root.timezone])
                             color: root.themeText
                             readOnly: true
                             selectByMouse: true
@@ -3126,7 +3157,7 @@ font.pixelSize:13 }
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: root.errorText !== "" ? root.errorText : "Updated: " + root.updated + (root.ipSource !== "" ? " · " + root.ipSource : "") + " · Auto-refresh: 10 min"
+                            text: root.errorText !== "" ? root.errorText : root.t("Updated: %1 · Auto-refresh: 10 min", [root.updated + (root.ipSource !== "" ? " · " + root.ipSource : "")])
                             color: root.errorText !== "" ? root.themeNegative : root.themeSecondary
                             font.pixelSize: 10
                         }
@@ -3216,7 +3247,7 @@ font.pixelSize:13 }
                                             TextEdit {
                                                 width: parent.width
                                                 visible: localRow.netItem.mac && localRow.netItem.mac !== "\u2014"
-                                                text: "MAC  " + localRow.netItem.mac
+                                                text: root.t("MAC  %1", [localRow.netItem.mac])
                                                 color: root.themeSecondary
                                                 font.pixelSize: 10
                                                 readOnly: true; selectByMouse: true; selectByKeyboard: true; cursorVisible: false
@@ -3259,7 +3290,7 @@ font.pixelSize:13 }
                                                         visible: modelData.header === undefined && !!(modelData.mask || modelData.note)
                                                         anchors.right: parent.right
                                                         anchors.verticalCenter: parent.verticalCenter
-                                                        text: modelData.mask ? "mask " + modelData.mask : (modelData.note || "")
+                                                        text: modelData.mask ? root.t("mask %1", [modelData.mask]) : (modelData.note || "")
                                                         color: root.themeSecondary
                                                         font.pixelSize: 10
                                                     }
@@ -3272,7 +3303,7 @@ font.pixelSize:13 }
                                             Row {
                                                 width: parent.width
                                                 spacing: 8
-                                                Text { text: "Gateway"; color: root.themeSecondary; font.pixelSize: 10; width: 62; anchors.verticalCenter: parent.verticalCenter }
+                                                Text { text: root.t("Gateway"); color: root.themeSecondary; font.pixelSize: 10; width: 62; anchors.verticalCenter: parent.verticalCenter }
                                                 TextEdit {
                                                     width: parent.width - 70
                                                     text: root.gatewayFor(localRow.netItem.iface)
@@ -3285,7 +3316,7 @@ font.pixelSize:13 }
                                             Row {
                                                 width: parent.width
                                                 spacing: 8
-                                                Text { text: "DNS"; color: root.themeSecondary; font.pixelSize: 10; width: 62; anchors.verticalCenter: parent.verticalCenter }
+                                                Text { text: root.t("DNS"); color: root.themeSecondary; font.pixelSize: 10; width: 62; anchors.verticalCenter: parent.verticalCenter }
                                                 TextEdit {
                                                     width: parent.width - 70
                                                     text: root.dnsFor(localRow.netItem.iface)
@@ -3301,7 +3332,7 @@ font.pixelSize:13 }
 
                                 Text {
                                     visible: root.localItems.length === 0
-                                    text: root.localLoading ? "Loading local addresses…" : "No local addresses found"
+                                    text: root.localLoading ? root.t("Loading local addresses…") : root.t("No local addresses found")
                                     color: root.themeSecondary
                                     font.pixelSize: 11
                                 }
@@ -3313,7 +3344,7 @@ font.pixelSize:13 }
                             Layout.fillWidth: true
                             spacing: 4
                             Text {
-                                text: "Missing: " + root.missingDependencies
+                                text: root.t("Missing: %1", [root.missingDependencies])
                                 color: root.themeNegative
                                 font.pixelSize: 10
                                 Layout.fillWidth: true
@@ -3429,13 +3460,13 @@ font.pixelSize:13 }
                             }
                             ColumnLayout {
                                 spacing: 0
-                                Text { text: down ? "Received" : "Sent"; color: root.themeText; opacity: 0.8; font.pixelSize: 10 }
+                                Text { text: down ? root.t("Received") : root.t("Sent"); color: root.themeText; opacity: 0.8; font.pixelSize: 10 }
                                 Text { text: down ? root.trafficReceived : root.trafficSent; color: root.themeText; font.pixelSize: 13; font.bold: true }
                             }
                             Item { Layout.fillWidth: true }
                             ColumnLayout {
                                 spacing: 0
-                                Text { Layout.alignment: Qt.AlignRight; text: "Now"; color: root.themeText; opacity: 0.8; font.pixelSize: 10 }
+                                Text { Layout.alignment: Qt.AlignRight; text: root.t("Now"); color: root.themeText; opacity: 0.8; font.pixelSize: 10 }
                                 Text {
                                     Layout.alignment: Qt.AlignRight
                                     text: root.formatRate(down ? root.trafficRxRate : root.trafficTxRate)
@@ -3471,7 +3502,7 @@ font.pixelSize:13 }
                     spacing: 6
 
                     Text {
-                        text: root.drives.length ? "External drives" : "External drives: none connected"
+                        text: root.drives.length ? root.t("External drives") : root.t("External drives: none connected")
                         color: root.themeText
                         font.pixelSize: 11
                         font.bold: true
@@ -3534,7 +3565,7 @@ font.pixelSize:13 }
                                     }
                                     Text {
                                         width: parent.width
-                                        text: root.formatBytes(driveTile.d.size) + " · " + (driveTile.d.mounted ? "Mounted" : "Not mounted")
+                                        text: root.formatBytes(driveTile.d.size) + " · " + (driveTile.d.mounted ? root.t("Mounted") : root.t("Not mounted"))
                                         color: driveTile.d.mounted ? root.themePositive : root.themeText
                                         font.pixelSize: 11
                                         elide: Text.ElideRight
@@ -3572,11 +3603,11 @@ font.pixelSize:13 }
                     anchors.rightMargin: 12
                     spacing: 6
                     Image { source: Qt.resolvedUrl("../images/clock.svg"); sourceSize.width: 18; sourceSize.height: 18; Layout.preferredWidth: 18; Layout.preferredHeight: 18 }
-                    Text { text: "Uptime: " + root.systemUptime; color: root.themeText; font.pixelSize: 13 }
+                    Text { text: root.t("Uptime: %1", [root.systemUptime]); color: root.themeText; font.pixelSize: 13 }
                     Item { Layout.fillWidth: true }
                     Image { source: Qt.resolvedUrl("../images/github.svg"); sourceSize.width: 18; sourceSize.height: 18; Layout.preferredWidth: 18; Layout.preferredHeight: 18 }
                     Text { text: "GitHub"; color: root.themeLink; font.pixelSize: 13; MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Qt.openUrlExternally("https://github.com/f1devbin/my-ip-geo-plasma6") } }
-                    Text { text: "· v6.1.61"; color: root.themeText; opacity: 0.8; font.pixelSize: 11 }
+                    Text { text: "· v6.1.62"; color: root.themeText; opacity: 0.8; font.pixelSize: 11 }
                 }
             }
         }
@@ -3672,7 +3703,7 @@ font.pixelSize:13 }
             onClicked: { featurePanel.visible = false; settingsPanel.visible = !settingsPanel.visible }
             Controls.ToolTip.visible: hovered
             Controls.ToolTip.delay: 500
-            Controls.ToolTip.text: "Settings"
+            Controls.ToolTip.text: root.t("Settings")
             background: Rectangle {
                 radius:5
                 color: settingsButton.down || settingsPanel.visible ? root.alpha(root.themeHighlight, .20)
@@ -3764,7 +3795,7 @@ font.pixelSize:13 }
                 Layout.fillWidth: true
                 spacing: 8
                 Text {
-                    text: "Tools"
+                    text: root.t("Tools")
                     color: root.themeText
                     font.pixelSize: 16
                     font.bold: true
@@ -3782,7 +3813,7 @@ font.pixelSize:13 }
                 Layout.fillWidth: true
                 spacing: 5
                 Controls.Button {
-                    text: "Scanner"
+                    text: root.t("Scanner")
                     Layout.fillWidth: true
                     onClicked: root.toolsTab = 0
                     background: Rectangle {
@@ -3794,7 +3825,7 @@ font.pixelSize:13 }
                     contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
                 Controls.Button {
-                    text: "Subnet"
+                    text: root.t("Subnet")
                     Layout.fillWidth: true
                     onClicked: root.toolsTab = 1
                     background: Rectangle {
@@ -3806,7 +3837,7 @@ font.pixelSize:13 }
                     contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
                 Controls.Button {
-                    text: "Diagnostics"
+                    text: root.t("Diagnostics")
                     Layout.fillWidth: true
                     onClicked: { root.toolsTab = 2; root.autoRunDiagnostics() }
                     background: Rectangle {
@@ -3818,7 +3849,7 @@ font.pixelSize:13 }
                     contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
                 Controls.Button {
-                    text: "Speed"
+                    text: root.t("Speed")
                     Layout.fillWidth: true
                     onClicked: root.toolsTab = 3
                     background: Rectangle {
@@ -3830,7 +3861,7 @@ font.pixelSize:13 }
                     contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
                 Controls.Button {
-                    text: "Apps"
+                    text: root.t("Apps")
                     Layout.fillWidth: true
                     onClicked: { root.toolsTab = 4; root.refreshAppTraffic() }
                     background: Rectangle {
@@ -3842,7 +3873,7 @@ font.pixelSize:13 }
                     contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
                 Controls.Button {
-                    text: "Monitor"
+                    text: root.t("Monitor")
                     Layout.fillWidth: true
                     onClicked: root.toolsTab = 5
                     background: Rectangle {
@@ -3854,7 +3885,7 @@ font.pixelSize:13 }
                     contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
                 Controls.Button {
-                    text: "Hardware"
+                    text: root.t("Hardware")
                     Layout.fillWidth: true
                     onClicked: { root.toolsTab = 6; if (!root.hwSections.length) root.refreshHardware() }
                     background: Rectangle {

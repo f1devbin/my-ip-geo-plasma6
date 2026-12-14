@@ -14,9 +14,9 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        Text { text: "Speed Test"; color: root.themeText; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
+        Text { text: root.t("Speed Test"); color: root.themeText; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
         Text {
-            text: root.speedLoading || root.speedUpdated === "" ? (root.speedStatus !== "" ? root.speedStatus : "Cloudflare · IPv4") : root.speedStatus + " · " + root.speedUpdated
+            text: root.speedLoading || root.speedUpdated === "" ? (root.speedStatus !== "" ? root.speedStatus : root.t("Cloudflare · IPv4")) : root.speedStatus + " · " + root.speedUpdated
             color: root.speedPhase === "error" ? root.themeNegative : (root.speedLoading ? root.themeHighlight : root.themeSecondary)
             font.pixelSize: 9
         }
@@ -102,14 +102,14 @@ ColumnLayout {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: root.speedPhase === "ping" ? "ms" : "Mbps"
+                text: root.speedPhase === "ping" ? "ms" : root.t("Mbps")
                 color: root.themeText
                 font.pixelSize: 10
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: root.speedPhase === "ping" ? "Ping" : (root.speedPhase === "upload" ? "Upload"
-                    : (root.speedPhase === "download" || root.speedPhase === "done" ? "Download" : (root.speedPhase === "error" ? "Failed" : "Ready")))
+                text: root.speedPhase === "ping" ? root.t("Ping") : (root.speedPhase === "upload" ? root.t("Upload")
+                    : (root.speedPhase === "download" || root.speedPhase === "done" ? root.t("Download") : (root.speedPhase === "error" ? root.t("Failed") : root.t("Ready"))))
                 color: root.speedPhase === "error" ? root.themeNegative : speedGauge.accent
                 font.pixelSize: 10
                 font.bold: true
@@ -122,9 +122,9 @@ ColumnLayout {
         spacing: 6
         Repeater {
             model: [
-                {key: "ping", title: "Ping", tint: "#35d07f", icon: ""},
-                {key: "download", title: "Download", tint: "#69a9ff", icon: "../images/arrow-down.svg"},
-                {key: "upload", title: "Upload", tint: "#ff4040", icon: "../images/arrow-up.svg"}
+                {key: "ping", title: root.t("Ping"), tint: "#35d07f", icon: ""},
+                {key: "download", title: root.t("Download"), tint: "#69a9ff", icon: "../images/arrow-down.svg"},
+                {key: "upload", title: root.t("Upload"), tint: "#ff4040", icon: "../images/arrow-up.svg"}
             ]
             delegate: Rectangle {
                 readonly property bool active: root.speedPhase === modelData.key
@@ -174,14 +174,14 @@ ColumnLayout {
                             font.bold: true
                         }
                         Text {
-                            text: modelData.key === "ping" ? "ms" : "Mbps"
+                            text: modelData.key === "ping" ? "ms" : root.t("Mbps")
                             color: root.themeText
                             font.pixelSize: 10
                             anchors.baseline: tileValue.baseline
                         }
                     }
                     Text {
-                        text: modelData.key === "ping" && root.speedJitterMs >= 0 ? "jitter " + root.speedJitterMs.toFixed(1) + " ms" : ""
+                        text: modelData.key === "ping" && root.speedJitterMs >= 0 ? root.t("jitter %1 ms", [root.speedJitterMs.toFixed(1)]) : ""
                         color: root.themeText
                         font.pixelSize: 9
                     }
@@ -193,17 +193,17 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         Text {
-            text: root.speedServer !== "" ? "Server: Cloudflare " + root.speedServer : "Server: Cloudflare"
+            text: root.speedServer !== "" ? root.t("Server: Cloudflare %1", [root.speedServer]) : root.t("Server: Cloudflare")
             color: root.themeSecondary
             font.pixelSize: 9
             Layout.fillWidth: true
         }
-        Text { text: "IPv4 · 4 streams"; color: root.themeSecondary; font.pixelSize: 9 }
+        Text { text: root.t("IPv4 · 4 streams"); color: root.themeSecondary; font.pixelSize: 9 }
     }
 
     Controls.Button {
         id: speedStartButton
-        text: root.speedLoading ? "Testing…" : (root.speedPhase === "done" || root.speedPhase === "error" ? "Run again" : "Start test")
+        text: root.speedLoading ? root.t("Testing…") : (root.speedPhase === "done" || root.speedPhase === "error" ? root.t("Run again") : root.t("Start test"))
         enabled: !root.speedLoading
         Layout.fillWidth: true
         Layout.preferredHeight: 34

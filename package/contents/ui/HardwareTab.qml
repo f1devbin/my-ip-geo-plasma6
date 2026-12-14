@@ -15,24 +15,24 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         spacing: 8
-        Text { text: "Hardware"; color: root.themeText; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
+        Text { text: root.t("Hardware"); color: root.themeText; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
         Text {
-            text: root.hwLoading ? "Reading…" : (root.hwUpdated !== "" ? "Read at " + root.hwUpdated : "")
+            text: root.hwLoading ? root.t("Reading…") : (root.hwUpdated !== "" ? root.t("Read at %1", [root.hwUpdated]) : "")
             color: root.themeText
             opacity: 0.85
             font.pixelSize: 10
         }
         Controls.Button {
-            text: root.hwCopied ? "Copied" : "Copy"
+            text: root.hwCopied ? root.t("Copied") : root.t("Copy")
             icon.name: "edit-copy"
             enabled: root.hwSections.length > 0
             onClicked: root.copyHardware()
             Controls.ToolTip.visible: hovered
             Controls.ToolTip.delay: 500
-            Controls.ToolTip.text: "Copy the whole report as text"
+            Controls.ToolTip.text: root.t("Copy the whole report as text")
         }
         Controls.Button {
-            text: "Refresh"
+            text: root.t("Refresh")
             icon.name: "view-refresh"
             enabled: !root.hwLoading
             onClicked: root.refreshHardware()
@@ -41,7 +41,7 @@ ColumnLayout {
 
     Text {
         visible: !root.hwLoading && root.hwSections.length === 0
-        text: "No hardware information could be read."
+        text: root.t("No hardware information could be read.")
         color: root.themeText
         font.pixelSize: 12
     }
