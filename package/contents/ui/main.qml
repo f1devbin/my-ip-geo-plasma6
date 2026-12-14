@@ -83,6 +83,14 @@ PlasmoidItem {
     property int portScanSeq: 0
     property string portScanSource: ""
     property string systemUptime: "—"
+    // Tools -> Subnet: IPv4 subnet calculator (computed here, no commands are run)
+    property string subnetInput: ""
+    property var subnetResult: null
+    property string subnetError: ""
+    property string subnetSplitPrefix: ""
+    property var subnetSplit: null
+    property bool subnetCopied: false
+    property bool subnetDefaultFilled: false
 
     property color themeBackgroundRaw: Kirigami.Theme.backgroundColor
     property color themeTextRaw: Kirigami.Theme.textColor
@@ -391,6 +399,222 @@ PlasmoidItem {
         return ((net >>> 24) & 255) + "." + ((net >>> 16) & 255) + "." + ((net >>> 8) & 255) + "." + (net & 255) + "/" + p
     }
 
+    // ---- Tools -> Subnet: IPv4 subnet calculator ------------------------------------------
+    // Its own parser and formatter: ipToInt() above is for addresses the kernel printed and does
+    // not validate, while everything typed here must be checked. All values are unsigned 32-bit.
+
+    // "192.168.1.10" -> 3232235786, or -1 when it is not four decimal octets 0-255
+    function ipv4Value(text) {
+        var m = String(text === undefined || text === null ? "" : text).trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+        if (!m) return -1
+        var n = 0
+        for (var i = 1; i <= 4; ++i) {
+            var octet = parseInt(m[i], 10)
+            if (octet < 0 || octet > 255) return -1
+            n = (n * 256 + octet) >>> 0
+        }
+        return n
+    }
+
+    function ipv4Text(n) {
+        n = n >>> 0
+        return ((n >>> 24) & 255) + "." + ((n >>> 16) & 255) + "." + ((n >>> 8) & 255) + "." + (n & 255)
+    }
+
+    // Prefix length -> netmask as a number, -1 when the prefix is not 0-32
+    function ipv4MaskValue(prefix) {
+        prefix = parseInt(prefix, 10)
+        if (isNaN(prefix) || prefix < 0 || prefix > 32) return -1
+        return prefix === 0 ? 0 : (0xFFFFFFFF << (32 - prefix)) >>> 0
+    }
+
+    // Netmask as text (255.255.255.0) -> prefix length, -1 when the bits are not contiguous
+    function ipv4MaskPrefix(text) {
+        var n = root.ipv4Value(text)
+        if (n < 0) return -1
+        n = n >>> 0
+        var prefix = 0
+        while (prefix < 32 && ((n >>> (31 - prefix)) & 1) === 1) prefix += 1
+        for (var b = 31 - prefix; b >= 0; --b) if (((n >>> b) & 1) === 1) return -1
+        return prefix
+    }
+
+    // "192.168.1.10/24", "192.168.1.10/255.255.255.0" or "192.168.1.10 255.255.255.0".
+    // An address without a prefix or a mask is read as /24. null when the text is not IPv4.
+    function parseSubnetInput(text) {
+        var t = String(text === undefined || text === null ? "" : text).trim()
+        if (t === "") return null
+        var m = t.match(/^(\d{1,3}(?:\.\d{1,3}){3})(?:\s*\/?\s*(\S+))?$/)
+        if (!m) return null
+        var ip = root.ipv4Value(m[1])
+        if (ip < 0) return null
+        var prefix = 24
+        if (m[2] !== undefined) {
+            if (/^\d{1,2}$/.test(m[2])) prefix = parseInt(m[2], 10)
+            else prefix = root.ipv4MaskPrefix(m[2])
+            if (prefix < 0 || prefix > 32) return null
+        }
+        return {ip: ip, prefix: prefix}
+    }
+
+    // 3232235786, 24 -> network, broadcast, usable range, their text and the dotted mask
+    function subnetInfo(ip, prefix) {
+        prefix = parseInt(prefix, 10)
+        if (!(ip >= 0) || isNaN(prefix) || prefix < 0 || prefix > 32) return null
+        ip = ip >>> 0
+        var mask = root.ipv4MaskValue(prefix)
+        var network = (ip & mask) >>> 0
+        var broadcast = (network | ((~mask) >>> 0)) >>> 0
+        var total = Math.pow(2, 32 - prefix)
+        // /31 is a point-to-point link (RFC 3021): both addresses are usable; /32 is one address
+        var usable = prefix >= 31 ? total : total - 2
+        var first = prefix >= 31 ? network : (network + 1) >>> 0
+        var last = prefix >= 31 ? broadcast : (broadcast - 1) >>> 0
+        return {
+            ip: ip, prefix: prefix, mask: mask, wildcard: (~mask) >>> 0,
+            network: network, broadcast: broadcast, first: first, last: last,
+            total: total, usable: usable,
+            scope: root.ipv4Scope(ip), klass: root.ipv4Class(ip), binary: root.ipv4Binary(ip)
+        }
+    }
+
+    function ipv4Binary(n) {
+        var out = ""
+        for (var i = 31; i >= 0; --i) {
+            out += ((n >>> i) & 1) ? "1" : "0"
+            if (i === 24 || i === 16 || i === 8) out += "."
+        }
+        return out
+    }
+
+    // What the address is for: private, loopback, link-local, carrier-grade NAT, ...
+    function ipv4Scope(ip) {
+        var n = ip >>> 0
+        if (n === 0xFFFFFFFF) return "Broadcast"
+        if ((n >>> 24) === 0) return "This network · 0.0.0.0/8"
+        if ((n >>> 24) === 10) return "Private · 10.0.0.0/8"
+        if (n >= 0xAC100000 && n <= 0xAC1FFFFF) return "Private · 172.16.0.0/12"
+        if (n >= 0xC0A80000 && n <= 0xC0A8FFFF) return "Private · 192.168.0.0/16"
+        if ((n >>> 24) === 127) return "Loopback · 127.0.0.0/8"
+        if (n >= 0xA9FE0000 && n <= 0xA9FEFFFF) return "Link-local · 169.254.0.0/16"
+        if (n >= 0x64400000 && n <= 0x647FFFFF) return "Carrier-grade NAT · 100.64.0.0/10"
+        if ((n >= 0xC0000200 && n <= 0xC00002FF) || (n >= 0xC6336400 && n <= 0xC63364FF) ||
+            (n >= 0xCB007100 && n <= 0xCB0071FF)) return "Documentation"
+        if (n >= 0xE0000000 && n <= 0xEFFFFFFF) return "Multicast · 224.0.0.0/4"
+        if (n >= 0xF0000000) return "Reserved · 240.0.0.0/4"
+        return "Public"
+    }
+
+    // The classful letter, kept for network courses rather than for routing
+    function ipv4Class(ip) {
+        var first = (ip >>> 24) & 255
+        if (first < 128) return "A"
+        if (first < 192) return "B"
+        if (first < 224) return "C"
+        if (first < 240) return "D"
+        return "E"
+    }
+
+    function subnetContains(info, ip) {
+        return !!info && ip >= info.network && ip <= info.broadcast
+    }
+
+    // Divides a network into equal subnets of newPrefix. shown is capped at 256 rows.
+    function splitSubnets(network, prefix, newPrefix, limit) {
+        prefix = parseInt(prefix, 10)
+        newPrefix = parseInt(newPrefix, 10)
+        if (isNaN(prefix) || isNaN(newPrefix) || prefix < 0 || newPrefix > 32 || newPrefix <= prefix) return null
+        var count = Math.pow(2, newPrefix - prefix)
+        var step = Math.pow(2, 32 - newPrefix)
+        var max = parseInt(limit, 10)
+        if (isNaN(max) || max < 1) max = count
+        var shown = Math.min(count, max, 256)
+        var out = []
+        network = network >>> 0
+        for (var i = 0; i < shown; ++i) out.push(root.subnetInfo((network + i * step) >>> 0, newPrefix))
+        return {prefix: newPrefix, count: count, shown: shown, subnets: out}
+    }
+
+    // Result card rows: key and value, in the order they are shown
+    function subnetRows(info) {
+        if (!info) return []
+        return [
+            {k: "Network", v: root.ipv4Text(info.network) + "/" + info.prefix},
+            {k: "Netmask", v: root.ipv4Text(info.mask)},
+            {k: "Wildcard", v: root.ipv4Text(info.wildcard)},
+            {k: "Hosts", v: root.ipv4Text(info.first) + " – " + root.ipv4Text(info.last)},
+            {k: "Broadcast", v: root.ipv4Text(info.broadcast)},
+            {k: "Addresses", v: info.total + " (" + info.usable + " usable)"},
+            {k: "Type", v: info.scope + " · Class " + info.klass},
+            {k: "Binary", v: info.binary}
+        ]
+    }
+
+    // The result as plain text, for the Copy button
+    function subnetReport(info) {
+        if (!info) return ""
+        var rows = root.subnetRows(info)
+        var out = [root.ipv4Text(info.ip) + "/" + info.prefix]
+        for (var i = 0; i < rows.length; ++i) out.push(rows[i].k + ": " + rows[i].v)
+        return out.join("\n")
+    }
+
+    // Recomputes the result and the split preview from the text field
+    function updateSubnet() {
+        var text = String(root.subnetInput || "").trim()
+        if (text === "") {
+            root.subnetResult = null
+            root.subnetError = ""
+            root.subnetSplit = null
+            return
+        }
+        var parsed = root.parseSubnetInput(text)
+        if (!parsed) {
+            root.subnetResult = null
+            root.subnetError = "Enter an IPv4 address like 192.168.1.10/24 or 192.168.1.10/255.255.255.0"
+            root.subnetSplit = null
+            return
+        }
+        var previous = root.subnetResult
+        var info = root.subnetInfo(parsed.ip, parsed.prefix)
+        root.subnetError = ""
+        root.subnetResult = info
+        // A new prefix suggests a split into halves; editing the same network keeps the chosen one
+        if (!previous || previous.prefix !== info.prefix || root.subnetSplitPrefix === "")
+            root.subnetSplitPrefix = String(Math.min(32, info.prefix + 1))
+        root.splitSubnet()
+    }
+
+    // Recomputes only the split preview, after the prefix in the split field changed
+    function splitSubnet() {
+        var info = root.subnetResult
+        if (!info) { root.subnetSplit = null; return }
+        var prefix = parseInt(root.subnetSplitPrefix, 10)
+        if (isNaN(prefix) || prefix <= info.prefix || prefix > 32) { root.subnetSplit = null; return }
+        root.subnetSplit = root.splitSubnets(info.network, info.prefix, prefix, 128)
+    }
+
+    // The calculator starts with this computer's network, once the interfaces are known. It is
+    // filled only once: a value the user typed or cleared is never replaced later.
+    function fillSubnetDefault() {
+        if (root.subnetDefaultFilled) return
+        if (root.subnetInput !== "") { root.subnetDefaultFilled = true; return }
+        if (root.scanCidr === "") return
+        root.subnetDefaultFilled = true
+        root.subnetInput = root.scanCidr
+        root.updateSubnet()
+    }
+
+    function copySubnet() {
+        if (!root.subnetResult) return
+        clipboardHelper.text = root.subnetReport(root.subnetResult)
+        clipboardHelper.selectAll()
+        clipboardHelper.copy()
+        clipboardHelper.text = ""
+        root.subnetCopied = true
+        subnetCopiedReset.restart()
+    }
+
     // Absolute path of a script shipped in contents/code, quoted for sh
     function codePath(name) {
         var path = decodeURIComponent(String(Qt.resolvedUrl("../code/" + name)).replace(/^file:\/\//, ""))
@@ -414,6 +638,7 @@ PlasmoidItem {
         // Default: the /24 around this device (a bigger network, up to /20, can be typed in)
         var cidr = ipv4Network(item.ipv4[0], prefix < 24 ? 24 : prefix)
         if (cidr && !root.scanCidrUserEdited) root.scanCidr = cidr
+        root.fillSubnetDefault()
     }
 
     function checkDependencies() {
@@ -716,7 +941,7 @@ PlasmoidItem {
 
     // Opening the tab shows fresh results: a run starts when there is none or it is older than 5 minutes
     function autoRunDiagnostics() {
-        if (!featurePanel.visible || root.toolsTab !== 1 || root.diagRunning) return
+        if (!featurePanel.visible || root.toolsTab !== 2 || root.diagRunning) return
         if (root.diagFinished === 0 || Date.now() - root.diagFinished > 300000) root.runDiagnostics()
     }
 
@@ -2567,6 +2792,7 @@ PlasmoidItem {
     // Copying text: QML has no clipboard object, a hidden TextEdit has copy()
     TextEdit { id: clipboardHelper; visible: false }
     Timer { id: hwCopiedReset; interval: 2000; onTriggered: root.hwCopied = false }
+    Timer { id: subnetCopiedReset; interval: 2000; onTriggered: root.subnetCopied = false }
     Timer { id: appUsageRetry; interval: 600000; onTriggered: root.startAppUsage(120) }
     Plasma5Support.DataSource { id: appTrafficApi; engine:"executable"; onNewData:function(source,data){
         appTrafficApi.disconnectSource(source)
@@ -3350,7 +3576,7 @@ font.pixelSize:13 }
                     Item { Layout.fillWidth: true }
                     Image { source: Qt.resolvedUrl("../images/github.svg"); sourceSize.width: 18; sourceSize.height: 18; Layout.preferredWidth: 18; Layout.preferredHeight: 18 }
                     Text { text: "GitHub"; color: root.themeLink; font.pixelSize: 13; MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Qt.openUrlExternally("https://github.com/f1devbin/my-ip-geo-plasma6") } }
-                    Text { text: "· v6.1.60"; color: root.themeText; opacity: 0.8; font.pixelSize: 11 }
+                    Text { text: "· v6.1.61"; color: root.themeText; opacity: 0.8; font.pixelSize: 11 }
                 }
             }
         }
@@ -3565,19 +3791,31 @@ font.pixelSize:13 }
                         border.width: 1
                         border.color: root.toolsTab === 0 ? root.themeHighlight : root.alpha(root.themeText, .10)
                     }
-                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 10; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
                 Controls.Button {
-                    text: "Diagnostics"
+                    text: "Subnet"
                     Layout.fillWidth: true
-                    onClicked: { root.toolsTab = 1; root.autoRunDiagnostics() }
+                    onClicked: root.toolsTab = 1
                     background: Rectangle {
                         radius: 5
                         color: root.toolsTab === 1 ? root.alpha(root.themeHighlight, .16) : root.alpha(root.themeBackground, .80)
                         border.width: 1
                         border.color: root.toolsTab === 1 ? root.themeHighlight : root.alpha(root.themeText, .10)
                     }
-                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 10; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                }
+                Controls.Button {
+                    text: "Diagnostics"
+                    Layout.fillWidth: true
+                    onClicked: { root.toolsTab = 2; root.autoRunDiagnostics() }
+                    background: Rectangle {
+                        radius: 5
+                        color: root.toolsTab === 2 ? root.alpha(root.themeHighlight, .16) : root.alpha(root.themeBackground, .80)
+                        border.width: 1
+                        border.color: root.toolsTab === 2 ? root.themeHighlight : root.alpha(root.themeText, .10)
+                    }
+                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
                 Controls.Button {
                     text: "Speed"
@@ -3589,7 +3827,7 @@ font.pixelSize:13 }
                         border.width: 1
                         border.color: root.toolsTab === 3 ? root.themeHighlight : root.alpha(root.themeText, .10)
                     }
-                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 10; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
                 Controls.Button {
                     text: "Apps"
@@ -3601,7 +3839,7 @@ font.pixelSize:13 }
                         border.width: 1
                         border.color: root.toolsTab === 4 ? root.themeHighlight : root.alpha(root.themeText, .10)
                     }
-                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 10; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
                 Controls.Button {
                     text: "Monitor"
@@ -3613,7 +3851,7 @@ font.pixelSize:13 }
                         border.width: 1
                         border.color: root.toolsTab === 5 ? root.themeHighlight : root.alpha(root.themeText, .10)
                     }
-                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 10; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
                 Controls.Button {
                     text: "Hardware"
@@ -3625,7 +3863,7 @@ font.pixelSize:13 }
                         border.width: 1
                         border.color: root.toolsTab === 6 ? root.themeHighlight : root.alpha(root.themeText, .10)
                     }
-                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 10; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
             }
 
@@ -3634,6 +3872,8 @@ font.pixelSize:13 }
                 Layout.fillHeight: true
 
                 ScannerTab { root: widgetRoot }
+
+                SubnetTab { root: widgetRoot }
 
                 DiagnosticsTab { root: widgetRoot }
 

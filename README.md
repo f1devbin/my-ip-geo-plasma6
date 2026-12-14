@@ -1,10 +1,10 @@
 # My IP & Geo
 
-A compact KDE Plasma 6 widget for your public IP address and location, your local network interfaces, and a set of network tools: a device scanner with a TCP port scan, connection diagnostics, a speed test, per-application traffic and a device monitor.
+A compact KDE Plasma 6 widget for your public IP address and location, your local network interfaces, and a set of network tools: a device scanner with a TCP port scan, connection diagnostics, an IPv4 subnet calculator, a speed test, per-application traffic and a device monitor.
 
 It needs no root rights and nothing extra to install on Kubuntu: it only uses tools that are already there (curl, iproute2, ping, bash, Perl).
 
-**Version 6.1.60** · [Changelog](CHANGELOG.md) · [Download](https://github.com/f1devbin/my-ip-geo-plasma6/releases/latest) · [KDE Store](https://store.kde.org/p/2381682/)
+**Version 6.1.61** · [Changelog](CHANGELOG.md) · [Download](https://github.com/f1devbin/my-ip-geo-plasma6/releases/latest) · [KDE Store](https://store.kde.org/p/2381682/)
 
 <img src="screenshots/main.png" width="411" alt="Main view: public IP, location, provider, CPU / memory / swap, traffic, external drives">
 
@@ -28,6 +28,7 @@ It needs no root rights and nothing extra to install on Kubuntu: it only uses to
 
 - **Scanner.** Finds every device on the local network (any network up to /20, the /24 around this computer by default), including devices that ignore ping (they are found through ARP), and shows router and reverse-DNS names. The magnifier button next to a device scans its TCP ports: the whole range 1-65535 by default, or any range you enter. The whole range takes about a second on a LAN, or about 20 seconds when the device's firewall silently drops closed ports.
 - **Diagnostics.** Checks the chain connection → router → DNS → internet → websites and names the first broken link in plain words, or shows "Everything works" with latency, jitter and packet loss. Also shows the public IP and Cloudflare location, IPv6, VPN, path MTU and the route to 1.1.1.1 with the latency of each hop, and warns about weak Wi-Fi, packet loss, slow or hijacked DNS, broken IPv6 and sign-in pages (captive portals).
+- **Subnet.** IPv4 subnet calculator: type an address and a prefix (`192.168.1.10/24`), a dotted mask (`192.168.1.10/255.255.255.0`) or just an address (read as /24) and see the network and broadcast address, netmask and wildcard mask, the first and last usable host, the number of addresses and usable hosts, the kind of address (private, loopback, link-local, carrier-grade NAT, multicast, public), its class and its binary form. A second field divides the network into equal subnets of any longer prefix and lists each subnet with its range and usable count, highlighting the one that contains the typed address. "Copy" puts the result on the clipboard. Computed in the widget: no commands and no network. IPv4 only.
 - **Speed.** Download and upload over 4 parallel streams, ping and jitter, against Cloudflare's speed test servers.
 - **Apps.** Which applications use the network: traffic leaders for the last hour, the last 24 hours or since boot, with the live speed and the connections of each application. Uses the helper of KDE System Monitor. The counting runs in the background and can be switched off with the checkbox at the bottom of the tab.
 - **Monitor.** Watch devices by IP address. They are checked every 30 seconds (ping, or ARP for devices that ignore ping), and a desktop notification appears when a device goes offline or comes back. "Check now" runs the check at once.
@@ -91,7 +92,7 @@ There is no telemetry. The widget contacts these services, only for the features
 | 1.1.1.1 and 8.8.8.8 (ping, DNS over HTTPS, route), Cloudflare trace, `connectivitycheck.gstatic.com` | when Diagnostics runs | diagnostics and sign-in page check |
 | `speed.cloudflare.com` | when a speed test is started | speed test |
 
-The scanner, the port scan, the local interfaces, the traffic per application and the monitor stay on your computer and your local network. Settings are stored in `~/.config/kde.org/plasmashell.conf`.
+The scanner, the port scan, the local interfaces, the subnet calculator, the traffic per application and the monitor stay on your computer and your local network. Settings are stored in `~/.config/kde.org/plasmashell.conf`.
 
 ## Building from source
 
@@ -103,7 +104,7 @@ tests/runtime-check.sh   # the widget running in Plasma 6 on a virtual display: 
 
 Install a local build with `kpackagetool6 -t Plasma/Applet -i dist/my-ip-geo-plasma6-v*.zip` (or `-u` to update).
 
-Layout: `package/` is the Plasma package: `metadata.json`; `contents/ui/main.qml` (state, logic, main view and header) with one file per tools tab next to it (`ScannerTab.qml`, `DiagnosticsTab.qml`, `SpeedTab.qml`, `AppsTab.qml`, `MonitorTab.qml`, `HardwareTab.qml`, `SettingsPanel.qml`); the helper scripts in `contents/code/`.
+Layout: `package/` is the Plasma package: `metadata.json`; `contents/ui/main.qml` (state, logic, main view and header) with one file per tools tab next to it (`ScannerTab.qml`, `SubnetTab.qml`, `DiagnosticsTab.qml`, `SpeedTab.qml`, `AppsTab.qml`, `MonitorTab.qml`, `HardwareTab.qml`, `SettingsPanel.qml`); the helper scripts in `contents/code/`.
 
 GitHub Actions runs the unit tests and the run-time check on every push and pull request, and a 30-minute run-time check every week. A release is one step: Actions → Release → Run workflow with the new version; it moves the "Unreleased" changelog section to that version, tests, builds, tags and publishes the package. After that the new `.plasmoid` is uploaded to the [KDE Store page](https://store.kde.org/p/2381682/) (Edit Product → Files, and the version in Basics), so Plasma's "Get New Widgets" offers the update.
 
@@ -115,4 +116,4 @@ MIT, see [LICENSE](LICENSE).
 
 ## По-русски
 
-Виджет KDE Plasma 6: внешний IP и геолокация, сетевые интерфейсы, сканер сети, speedtest и статус VPN.
+Виджет KDE Plasma 6: внешний IP и геолокация, сетевые интерфейсы, сканер сети, калькулятор подсетей, speedtest и статус VPN.

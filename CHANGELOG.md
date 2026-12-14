@@ -2,7 +2,8 @@
 
 All changes of My IP & Geo, newest first.
 
-## Unreleased
+## v6.1.61
+- New Subnet tab in the tools panel (☰ → Subnet): an IPv4 subnet calculator that runs entirely in the widget (no commands, no network). Type `192.168.1.10/24`, `192.168.1.10/255.255.255.0` or an address alone (read as /24) and see the network and broadcast address, netmask and wildcard mask, the first and last usable host, the number of addresses and usable hosts, the kind of address (private, loopback, link-local, carrier-grade NAT, multicast, documentation, public), its class and the address in binary. A second field divides the network into equal subnets of any longer prefix and lists each subnet with its range and usable count, highlighting the subnet that contains the typed address; a split shows the first 128 subnets. "Copy" puts the result on the clipboard, and the calculator starts with this computer's network once the interfaces are read. IPv4 only.
 - The widget is published in the KDE Store as "My IP and Geo" (https://store.kde.org/p/2381682/, category Plasma 6 Applets) and can be installed from Plasma's "Get New Widgets"; README has the link and the steps, and the release steps include uploading each new version to the store.
 
 ## v6.1.60
