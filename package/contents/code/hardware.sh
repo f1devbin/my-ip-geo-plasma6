@@ -29,7 +29,14 @@ export LC_ALL=C
 DMI=${MYIPGEO_DMI:-/sys/class/dmi/id}
 SYS=${MYIPGEO_SYSFS:-/sys}
 
-rd() { local v=""; [ -r "$1" ] && IFS= read -r v < "$1" 2>/dev/null; printf '%s' "$v" | tr '\t' ' ' | sed 's/^ *//; s/ *$//'; }
+rd() {
+    local v=""
+    [ -r "$1" ] && IFS= read -r v < "$1" 2>/dev/null
+    v=${v//$'\t'/ }
+    v=${v#"${v%%[! ]*}"}
+    v=${v%"${v##*[! ]}"}
+    printf '%s' "$v"
+}
 have() { command -v "$1" >/dev/null 2>&1; }
 # Placeholder strings firmware vendors leave in DMI fields
 clean() { case "$1" in "To Be Filled By O.E.M."|"To be filled by O.E.M."|"Default string"|"System Product Name"|"System manufacturer"|"Not Specified"|"Not Applicable"|"None"|"Unknown"|"INVALID"|"0000"|"O.E.M.") ;; *) printf '%s' "$1" ;; esac; }

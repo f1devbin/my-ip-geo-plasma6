@@ -2,7 +2,7 @@
 # Static check of main.qml: Plasma keeps an entry for every distinct command string a DataSource
 # has run (the leak fixed in 6.1.59), so a command may only vary by a rotating runTag(), never by a
 # growing counter or the time. Animations that run forever must be tied to something visible.
-M=${1:?main.qml}
+M=${1:-"$(dirname "$0")/../package/contents/ui/main.qml"}
 # all views of the widget in one stream (main.qml and the files next to it)
 Q=$(mktemp); trap 'rm -f "$Q"' EXIT
 cat "$(dirname "$M")"/*.qml > "$Q"

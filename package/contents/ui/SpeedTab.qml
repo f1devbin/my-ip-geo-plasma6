@@ -10,7 +10,7 @@ ColumnLayout {
 
     anchors.fill: parent
     spacing: 7
-    visible: root.toolsTab === 3
+    visible: root.toolsTab === 4
 
     RowLayout {
         Layout.fillWidth: true

@@ -92,6 +92,15 @@ PlasmoidItem {
     property var subnetSplit: null
     property bool subnetCopied: false
     property bool subnetDefaultFilled: false
+    // Tools -> Traceroute: route to an IP address or DNS name (trace.sh)
+    property string traceTarget: ""
+    property bool traceLoading: false
+    property bool traceStopped: false
+    property string traceError: ""
+    property string traceUpdated: ""
+    property var traceResult: null
+    property int traceSeq: 0
+    property string traceRunSource: ""
 
     property color themeBackgroundRaw: Kirigami.Theme.backgroundColor
     property color themeTextRaw: Kirigami.Theme.textColor
@@ -653,6 +662,212 @@ PlasmoidItem {
         return "'" + path.replace(/'/g, "'\\''") + "'"
     }
 
+    // Accepts an IPv4/IPv6 literal or a DNS name and returns it in a shell-safe form, or "".
+    // Host names are ASCII (punycode for IDN); brackets around an IPv6 literal are removed.
+    function normalizeTraceTarget(text) {
+        var t = String(text || "").trim()
+        if (t === "") return ""
+        if (t.length > 2 && t.charAt(0) === "[" && t.charAt(t.length - 1) === "]" && t.indexOf(":") !== -1)
+            t = t.substring(1, t.length - 1)
+        var m = t.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+        if (m) {
+            for (var i = 1; i <= 4; ++i) if (+m[i] > 255) return ""
+            return (+m[1]) + "." + (+m[2]) + "." + (+m[3]) + "." + (+m[4])
+        }
+        // Digits and dots that are not a valid IPv4 address are not a host name either
+        if (/^[0-9.]+$/.test(t)) return ""
+        if (t.indexOf(":") !== -1) {
+            if (t.length > 45 || !/^[0-9a-fA-F:.]+$/.test(t)) return ""
+            var groups = function(part) {
+                if (part === "") return 0
+                var gs = part.split(":"), n = 0
+                for (var g = 0; g < gs.length; ++g) {
+                    var s = gs[g]
+                    if (s === "") return -1
+                    if (s.indexOf(".") !== -1) {
+                        if (g !== gs.length - 1) return -1
+                        if (!/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(s)) return -1
+                        var octets = s.split(".")
+                        for (var q = 0; q < 4; ++q) if (+octets[q] > 255) return -1
+                        n += 2
+                    } else {
+                        if (!/^[0-9a-fA-F]{1,4}$/.test(s)) return -1
+                        n += 1
+                    }
+                }
+                return n
+            }
+            var dbl = t.indexOf("::")
+            if (dbl !== -1 && t.indexOf("::", dbl + 2) !== -1) return ""
+            if (dbl === -1) return groups(t) === 8 ? t.toLowerCase() : ""
+            var left = groups(t.substring(0, dbl)), right = groups(t.substring(dbl + 2))
+            if (left < 0 || right < 0 || left + right >= 8) return ""
+            return t.toLowerCase()
+        }
+        var h = t
+        if (h.charAt(h.length - 1) === ".") h = h.substring(0, h.length - 1)
+        if (h === "" || h.length > 253) return ""
+        var labels = h.split(".")
+        for (var l = 0; l < labels.length; ++l) {
+            var label = labels[l]
+            if (label.length < 1 || label.length > 63) return ""
+            if (!/^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$/.test(label)) return ""
+        }
+        return h
+    }
+
+    // trace.sh output (TARGET line, raw tracepath -b output, END line) -> hops and status.
+    // Repeated answers for one TTL are merged to the same address with the lowest round trip.
+    function parseTrace(text) {
+        var out = {error: "", target: "", resolved: "", family: 0, hops: [], pmtu: 0, status: ""}
+        var raw = String(text || "")
+        var lines = raw.split("\n")
+        var target = "", resolved = "", family = 0, hasTarget = false
+        var endVal = "", errorCode = ""
+        for (var i = 0; i < lines.length; ++i) {
+            var line = lines[i].replace(/\r$/, "")
+            var lm
+            if ((lm = line.match(/^ERROR\s+(\w+)\s*$/))) errorCode = lm[1]
+            else if ((lm = line.match(/^TARGET\s+(\S+)\s+(\S+)\s+([46])\s*$/))) {
+                target = lm[1]; resolved = lm[2]; family = +lm[3]; hasTarget = true
+            } else if ((lm = line.match(/^END\s+(\S+)\s*$/))) endVal = lm[1]
+        }
+        if (errorCode !== "") {
+            if (errorCode === "resolve") out.error = root.t("Could not resolve the DNS name")
+            else if (errorCode === "missing") out.error = root.t("Traceroute needs tracepath (package iputils-tracepath).")
+            else if (errorCode === "invalid") out.error = root.t("Enter an IP address or DNS name, e.g. 1.1.1.1 or example.com")
+            else out.error = root.t("Traceroute failed")
+            return out
+        }
+        if (!hasTarget) {
+            out.error = root.t("Traceroute failed")
+            return out
+        }
+        out.target = target
+        out.resolved = resolved
+        out.family = family
+        var seen = {}, order = []
+        function bucket(ttl) {
+            if (!Object.prototype.hasOwnProperty.call(seen, ttl)) {
+                seen[ttl] = {answers: [], noReply: false}
+                order.push(ttl)
+            }
+            return seen[ttl]
+        }
+        var pmtu = 0, reached = false, maxHops = false
+        for (var j = 0; j < lines.length; ++j) {
+            var l = lines[j].replace(/\r$/, "")
+            if (/^(TARGET|END|ERROR)\s/.test(l)) continue
+            var pm = l.match(/\bpmtu\s+(\d+)/)
+            if (pm) pmtu = +pm[1]
+            if (/\bToo many hops\b/.test(l)) maxHops = true
+            var hm = l.match(/^\s*(\d+)\??:\s+(.*\S)\s*$/)
+            if (!hm) continue
+            var ttl = +hm[1], body = hm[2]
+            if (body.indexOf("[LOCALHOST]") === 0) continue
+            if (/^no reply(?:\s|$)/i.test(body)) {
+                bucket(ttl).noReply = true
+                continue
+            }
+            var tm = body.match(/(\d+(?:\.\d+)?)ms(?:\s|$)/)
+            if (!tm) continue
+            var rtt = parseFloat(tm[1])
+            var before = body.substring(0, tm.index).trim()
+            var after = body.substring(tm.index + tm[0].length).trim()
+            if (!before) continue
+            var isReached = /\breached\b/.test(after)
+            var em = after.match(/!([A-Za-z])\b/)
+            var code = em ? "!" + em[1] : ""
+            var asym = body.match(/\basymm\s+(\d+)\b/)
+            var endpoint = before.replace(/\s+asymm\s+\d+\s*$/, "").trim()
+            if (!endpoint) continue
+            var name = "", ip = ""
+            var epm = endpoint.match(/^(.*?)\s+\(([^()]+)\)$/)
+            if (epm) { name = epm[1].trim(); ip = epm[2].trim() }
+            else { ip = endpoint }
+            if (!ip) continue
+            if (name === ip) name = ""
+            bucket(ttl).answers.push({
+                ip: ip, name: name, rtt: rtt, reached: isReached,
+                asymm: asym ? +asym[1] : null, code: code
+            })
+            if (isReached) reached = true
+        }
+        order.sort(function(a, b) { return a - b })
+        var hops = []
+        for (var oi = 0; oi < order.length; ++oi) {
+            var key = order[oi], entry = seen[key]
+            if (entry.answers.length === 0) {
+                if (entry.noReply) hops.push({ttl: key, ip: "*", name: "", rtt: -1, reached: false, asymm: null, code: ""})
+                continue
+            }
+            var merged = [], pos = {}
+            for (var ai = 0; ai < entry.answers.length; ++ai) {
+                var a = entry.answers[ai]
+                if (Object.prototype.hasOwnProperty.call(pos, a.ip)) {
+                    var ex = merged[pos[a.ip]]
+                    if (a.rtt < ex.rtt) ex.rtt = a.rtt
+                    ex.reached = ex.reached || a.reached
+                    if (!ex.name && a.name) ex.name = a.name
+                    if (!ex.code && a.code) ex.code = a.code
+                    if (ex.asymm === null && a.asymm !== null) ex.asymm = a.asymm
+                } else {
+                    pos[a.ip] = merged.length
+                    merged.push(a)
+                }
+            }
+            for (var mi = 0; mi < merged.length; ++mi) {
+                var h = merged[mi]
+                hops.push({ttl: key, ip: h.ip, name: h.name, rtt: h.rtt, reached: h.reached, asymm: h.asymm, code: h.code})
+            }
+        }
+        out.hops = hops
+        out.pmtu = pmtu
+        var timedOut = endVal === "timeout" || endVal === "124" || endVal === "137"
+        if (timedOut) out.status = "timeout"
+        else if (reached) out.status = "reached"
+        else if (maxHops) out.status = "maxhops"
+        else out.status = "failed"
+        if (out.status === "timeout" && hops.length === 0) out.error = root.t("Trace timed out")
+        else if (hops.length === 0 && !reached) out.error = root.t("Traceroute failed")
+        return out
+    }
+
+    function runTrace() {
+        if (root.traceLoading) return
+        var safeTarget = root.normalizeTraceTarget(root.traceTarget)
+        if (safeTarget === "") {
+            root.traceError = root.t("Enter an IP address or DNS name, e.g. 1.1.1.1 or example.com")
+            root.traceResult = null
+            root.traceUpdated = ""
+            root.traceStopped = false
+            return
+        }
+        root.traceTarget = safeTarget
+        root.traceError = ""
+        root.traceResult = null
+        root.traceUpdated = ""
+        root.traceStopped = false
+        root.traceLoading = true
+        root.traceSeq += 1
+        root.traceRunSource = "bash " + root.codePath("trace.sh") + " " + safeTarget + " " + root.runTag(root.traceSeq)
+        traceApi.connectSource(root.traceRunSource)
+        traceWatchdog.restart()
+    }
+
+    function stopTrace() {
+        if (!root.traceLoading) return
+        if (root.traceRunSource !== "") traceApi.disconnectSource(root.traceRunSource)
+        root.traceRunSource = ""
+        root.traceSeq += 1
+        root.traceLoading = false
+        root.traceResult = null
+        root.traceError = ""
+        root.traceUpdated = ""
+        root.traceStopped = true
+        traceWatchdog.stop()
+    }
+
     // Interface for the scanner: a real Ethernet/Wi-Fi link (it has a MAC), not a VPN tunnel
     function scanInterface() {
         for (var i = 0; i < root.localItems.length; ++i) {
@@ -865,7 +1080,7 @@ PlasmoidItem {
         list.push({ ip: safeIp, mac: mac || "—", status: "Unknown", lastCheck: "—" })
         root.watchedDevices = list
         saveWatchedDevices()
-        root.toolsTab = 5
+        root.toolsTab = 6
         monitorWatchedDevices()
         return true
     }
@@ -893,7 +1108,7 @@ PlasmoidItem {
         list.push({ ip: safeIp, mac: mac || "—", status: "Unknown", lastCheck: "—" })
         root.watchedDevices = list
         saveWatchedDevices()
-        root.toolsTab = 5
+        root.toolsTab = 6
         monitorWatchedDevices()
     }
 
@@ -975,6 +1190,14 @@ PlasmoidItem {
     function autoRunDiagnostics() {
         if (!featurePanel.visible || root.toolsTab !== 2 || root.diagRunning) return
         if (root.diagFinished === 0 || Date.now() - root.diagFinished > 300000) root.runDiagnostics()
+    }
+
+    // Tools tab buttons (two rows): sets the tab and refreshes what that tab reads on open
+    function openToolTab(tab) {
+        root.toolsTab = tab
+        if (tab === 2) root.autoRunDiagnostics()
+        else if (tab === 5) root.refreshAppTraffic()
+        else if (tab === 7 && root.hwSections.length === 0) root.refreshHardware()
     }
 
     function diagResult(check, text) {
@@ -1632,7 +1855,7 @@ PlasmoidItem {
     }
 
     function refreshAppTraffic() {
-        if (root.toolsTab !== 4 || !featurePanel.visible || root.appTrafficLoading) return
+        if (root.toolsTab !== 5 || !featurePanel.visible || root.appTrafficLoading) return
         root.appTrafficLoading = true
         root.appTrafficStatus = root.t("Reading active connections…")
         // Connections via ss, then a 3 s per-process traffic sample from KDE System Monitor's helper
@@ -2567,7 +2790,8 @@ PlasmoidItem {
             {api: statusApi, limit: 60000, reset: function() { root.networkLoading = false }},
             {api: monitorApi, limit: 90000, reset: function() { root.monitorLoading = false }},
             {api: appTrafficApi, limit: 30000, reset: function() { root.appTrafficLoading = false }},
-            {api: hwApi, limit: 30000, reset: function() { root.hwLoading = false }}
+            {api: hwApi, limit: 30000, reset: function() { root.hwLoading = false }},
+            {api: traceApi, limit: 65000, reset: function() { root.traceLoading = false; root.traceRunSource = ""; root.traceError = root.t("Trace timed out") }}
         ]
         for (var i = 0; i < watched.length; ++i) {
             var srcs = watched[i].api.connectedSources
@@ -2902,6 +3126,36 @@ PlasmoidItem {
             root.portScanIp = ""
             root.portScanSource = ""
             if (ip) root.setPortScan(ip, {state: "error", error: root.t("Scan did not finish")})
+        }
+    }
+    Plasma5Support.DataSource {
+        id: traceApi; engine: "executable"
+        onNewData: function(source, data) {
+            traceApi.disconnectSource(source)
+            traceWatchdog.stop()
+            if (!root.traceLoading) return
+            root.traceLoading = false
+            root.traceStopped = false
+            root.traceRunSource = ""
+            root.traceUpdated = Qt.formatTime(new Date(), "HH:mm:ss")
+            var r = root.parseTrace(data.stdout)
+            if (r.error !== "") { root.traceResult = null; root.traceError = r.error }
+            else { root.traceResult = r; root.traceError = "" }
+        }
+    }
+    // trace.sh stops tracepath itself after 40 s; this frees the tab if the shell never returns
+    Timer {
+        id: traceWatchdog
+        interval: 55000
+        repeat: false
+        onTriggered: {
+            if (!root.traceLoading) return
+            if (root.traceRunSource !== "") traceApi.disconnectSource(root.traceRunSource)
+            root.traceRunSource = ""
+            root.traceLoading = false
+            root.traceResult = null
+            root.traceStopped = false
+            root.traceError = root.t("Trace timed out")
         }
     }
     Plasma5Support.DataSource { id: monitorApi; engine:"executable"; onNewData:function(source,data){
@@ -3607,7 +3861,7 @@ font.pixelSize:13 }
                     Item { Layout.fillWidth: true }
                     Image { source: Qt.resolvedUrl("../images/github.svg"); sourceSize.width: 18; sourceSize.height: 18; Layout.preferredWidth: 18; Layout.preferredHeight: 18 }
                     Text { text: "GitHub"; color: root.themeLink; font.pixelSize: 13; MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Qt.openUrlExternally("https://github.com/f1devbin/my-ip-geo-plasma6") } }
-                    Text { text: "· v6.1.62"; color: root.themeText; opacity: 0.8; font.pixelSize: 11 }
+                    Text { text: "· v6.1.63"; color: root.themeText; opacity: 0.8; font.pixelSize: 11 }
                 }
             }
         }
@@ -3809,92 +4063,45 @@ font.pixelSize:13 }
                 }
             }
 
-            RowLayout {
+            // Two rows of four: every tab label stays readable, also in Russian
+            GridLayout {
                 Layout.fillWidth: true
-                spacing: 5
-                Controls.Button {
-                    text: root.t("Scanner")
-                    Layout.fillWidth: true
-                    onClicked: root.toolsTab = 0
-                    background: Rectangle {
-                        radius: 5
-                        color: root.toolsTab === 0 ? root.alpha(root.themeHighlight, .16) : root.alpha(root.themeBackground, .80)
-                        border.width: 1
-                        border.color: root.toolsTab === 0 ? root.themeHighlight : root.alpha(root.themeText, .10)
+                columns: 4
+                columnSpacing: 5
+                rowSpacing: 5
+                Repeater {
+                    model: [
+                        {tab: 0, label: root.t("Scanner")},
+                        {tab: 1, label: root.t("Subnet")},
+                        {tab: 2, label: root.t("Diagnostics")},
+                        {tab: 3, label: root.t("Traceroute")},
+                        {tab: 4, label: root.t("Speed")},
+                        {tab: 5, label: root.t("Apps")},
+                        {tab: 6, label: root.t("Monitor")},
+                        {tab: 7, label: root.t("Hardware")}
+                    ]
+                    delegate: Controls.Button {
+                        required property var modelData
+                        readonly property bool current: root.toolsTab === modelData.tab
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.preferredHeight: 26
+                        text: modelData.label
+                        onClicked: root.openToolTab(modelData.tab)
+                        background: Rectangle {
+                            radius: 5
+                            color: current ? root.alpha(root.themeHighlight, .16) : root.alpha(root.themeBackground, .80)
+                            border.width: 1
+                            border.color: current ? root.themeHighlight : root.alpha(root.themeText, .10)
+                        }
+                        contentItem: Text {
+                            text: parent.text
+                            color: root.themeText
+                            font.pixelSize: 9
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
                     }
-                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                }
-                Controls.Button {
-                    text: root.t("Subnet")
-                    Layout.fillWidth: true
-                    onClicked: root.toolsTab = 1
-                    background: Rectangle {
-                        radius: 5
-                        color: root.toolsTab === 1 ? root.alpha(root.themeHighlight, .16) : root.alpha(root.themeBackground, .80)
-                        border.width: 1
-                        border.color: root.toolsTab === 1 ? root.themeHighlight : root.alpha(root.themeText, .10)
-                    }
-                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                }
-                Controls.Button {
-                    text: root.t("Diagnostics")
-                    Layout.fillWidth: true
-                    onClicked: { root.toolsTab = 2; root.autoRunDiagnostics() }
-                    background: Rectangle {
-                        radius: 5
-                        color: root.toolsTab === 2 ? root.alpha(root.themeHighlight, .16) : root.alpha(root.themeBackground, .80)
-                        border.width: 1
-                        border.color: root.toolsTab === 2 ? root.themeHighlight : root.alpha(root.themeText, .10)
-                    }
-                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                }
-                Controls.Button {
-                    text: root.t("Speed")
-                    Layout.fillWidth: true
-                    onClicked: root.toolsTab = 3
-                    background: Rectangle {
-                        radius: 5
-                        color: root.toolsTab === 3 ? root.alpha(root.themeHighlight, .16) : root.alpha(root.themeBackground, .80)
-                        border.width: 1
-                        border.color: root.toolsTab === 3 ? root.themeHighlight : root.alpha(root.themeText, .10)
-                    }
-                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                }
-                Controls.Button {
-                    text: root.t("Apps")
-                    Layout.fillWidth: true
-                    onClicked: { root.toolsTab = 4; root.refreshAppTraffic() }
-                    background: Rectangle {
-                        radius: 5
-                        color: root.toolsTab === 4 ? root.alpha(root.themeHighlight, .16) : root.alpha(root.themeBackground, .80)
-                        border.width: 1
-                        border.color: root.toolsTab === 4 ? root.themeHighlight : root.alpha(root.themeText, .10)
-                    }
-                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                }
-                Controls.Button {
-                    text: root.t("Monitor")
-                    Layout.fillWidth: true
-                    onClicked: root.toolsTab = 5
-                    background: Rectangle {
-                        radius: 5
-                        color: root.toolsTab === 5 ? root.alpha(root.themeHighlight, .16) : root.alpha(root.themeBackground, .80)
-                        border.width: 1
-                        border.color: root.toolsTab === 5 ? root.themeHighlight : root.alpha(root.themeText, .10)
-                    }
-                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                }
-                Controls.Button {
-                    text: root.t("Hardware")
-                    Layout.fillWidth: true
-                    onClicked: { root.toolsTab = 6; if (!root.hwSections.length) root.refreshHardware() }
-                    background: Rectangle {
-                        radius: 5
-                        color: root.toolsTab === 6 ? root.alpha(root.themeHighlight, .16) : root.alpha(root.themeBackground, .80)
-                        border.width: 1
-                        border.color: root.toolsTab === 6 ? root.themeHighlight : root.alpha(root.themeText, .10)
-                    }
-                    contentItem: Text { text: parent.text; color: root.themeText; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
             }
 
@@ -3907,6 +4114,8 @@ font.pixelSize:13 }
                 SubnetTab { root: widgetRoot }
 
                 DiagnosticsTab { root: widgetRoot }
+
+                TraceTab { root: widgetRoot }
 
                 SpeedTab { root: widgetRoot }
 

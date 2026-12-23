@@ -1,6 +1,6 @@
 #!/bin/bash
 # hardware.sh against a fake sysfs, udev database, lsblk and lspci (a laptop with one free memory slot)
-S=${1:?hardware.sh}
+S=${1:-"$(dirname "$0")/../package/contents/code/hardware.sh"}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/dmi" "$T/sys/firmware/efi" "$T/sys/devices/system/cpu/cpu0/cpufreq" "$T/sys/class/drm" "$T/sys/class/net" "$T/sys/class/power_supply/BAT0" "$T/sys/class/power_supply/hidpp_battery_0"

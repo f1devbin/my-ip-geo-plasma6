@@ -1,4 +1,4 @@
-// v6.1.62: the language setting and the translation dictionary shipped with the widget
+// v6.1.63: the language setting and the translation dictionary shipped with the widget
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');

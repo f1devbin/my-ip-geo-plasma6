@@ -1,6 +1,6 @@
 #!/bin/bash
 # VPN / interface type detection of netdiag.sh against a fake sysfs and a fake "ip"
-S=${1:?netdiag.sh}
+S=${1:-"$(dirname "$0")/../package/contents/code/netdiag.sh"}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/net" "$T/bin" "$T/links" "$T/addrs"

@@ -1,6 +1,6 @@
 #!/bin/bash
 # v6.1.50: netdiag.sh path to the internet (status) and DNS lists without IPv4-mapped repeats
-S=${1:?netdiag.sh}
+S=${1:-"$(dirname "$0")/../package/contents/code/netdiag.sh"}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/net/enp0s31f6" "$T/net/tun0" "$T/net/CloudflareWARP"

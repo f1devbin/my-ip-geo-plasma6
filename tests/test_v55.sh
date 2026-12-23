@@ -1,6 +1,6 @@
 #!/bin/bash
 # v6.1.55: drives.sh picks external volumes from lsblk -P and adds df usage for mounted ones
-S=${1:?drives.sh}
+S=${1:-"$(dirname "$0")/../package/contents/code/drives.sh"}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin"

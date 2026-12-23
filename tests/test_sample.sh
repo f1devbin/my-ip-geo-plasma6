@@ -1,6 +1,6 @@
 #!/bin/bash
 # sample.sh: traffic totals from a fake sysfs, parts on request, no child processes without "k"
-S=${1:?sample.sh}
+S=${1:-"$(dirname "$0")/../package/contents/code/sample.sh"}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mk() { mkdir -p "$T/net/$1/statistics"; echo "$2" > "$T/net/$1/statistics/rx_bytes"; echo "$3" > "$T/net/$1/statistics/tx_bytes"; [ -n "$4" ] && mkdir -p "$T/net/$1/device"; }

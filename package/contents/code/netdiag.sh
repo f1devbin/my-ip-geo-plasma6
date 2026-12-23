@@ -34,65 +34,116 @@ NET=${MYIPGEO_SYSFS_NET:-/sys/class/net}
 # Microseconds from bash's $EPOCHREALTIME (no extra process per time stamp)
 now_us() { local t=${EPOCHREALTIME/./}; echo $((10#$t)); }
 
+# Read sysfs values with shell builtins: the status poll runs every 30 s and used to make 26
+# successful execs (34 attempts) per run with sed/cat per interface. No fork, no external command.
+read_first() { # <file> <variable>
+    local __rf_line=""
+    if [ -r "$1" ]; then IFS= read -r __rf_line < "$1" 2>/dev/null || true; fi
+    printf -v "$2" '%s' "$__rf_line"
+}
+
+uevent_value() { # <uevent file> <key> <variable>
+    local __uv_key=$2 __uv_line __uv_k __uv_v __uv_value=""
+    if [ -r "$1" ]; then
+        while IFS='=' read -r __uv_k __uv_v; do
+            if [ "$__uv_k" = "$__uv_key" ]; then __uv_value=$__uv_v; break; fi
+        done < "$1" 2>/dev/null
+    fi
+    printf -v "$3" '%s' "$__uv_value"
+}
+
 # Interface type from sysfs: wifi | ethernet | vpn | ppp | mobile | bridge | loopback | other
+# With a variable name it stores the kind there instead of printing it (keeps callers fork-free).
 iface_kind() {
-    local p=$NET/$1 devtype type
-    devtype=$(sed -n 's/^DEVTYPE=//p' "$p/uevent" 2>/dev/null)
-    type=$(cat "$p/type" 2>/dev/null)
-    case "$devtype" in
-        wlan) echo wifi; return ;;
+    local p=$NET/$1 __ik_devtype="" __ik_type="" __ik_kind=""
+    uevent_value "$p/uevent" DEVTYPE __ik_devtype
+    read_first "$p/type" __ik_type
+    case "$__ik_devtype" in
+        wlan) __ik_kind=wifi ;;
         # WireGuard; OpenVPN with data channel offload (kernel "ovpn" driver, ovpn-dco module)
-        wireguard|ovpn*) echo vpn; return ;;
-        wwan) echo mobile; return ;;
-        bridge) echo bridge; return ;;
+        wireguard|ovpn*) __ik_kind=vpn ;;
+        wwan) __ik_kind=mobile ;;
+        bridge) __ik_kind=bridge ;;
     esac
-    if [ -d "$p/wireless" ] || [ -e "$p/phy80211" ]; then echo wifi; return; fi
-    # tun/tap: OpenVPN, Cloudflare WARP, Tailscale, ZeroTier, wireguard-go
-    if [ -e "$p/tun_flags" ]; then echo vpn; return; fi
-    case "$type" in
-        772) echo loopback ;;
-        512) echo ppp ;;
-        65534) echo vpn ;;  # no link layer: tunnels
-        *) case "$1" in
-               wg*|tun*|tap*|nordlynx|proton*|CloudflareWARP|tailscale*|zt*|ipsec*|vti*|gpd*|vpn*) echo vpn ;;
-               *) if [ "$type" = 1 ]; then echo ethernet; else echo other; fi ;;
-           esac ;;
-    esac
+    if [ -z "$__ik_kind" ]; then
+        if [ -d "$p/wireless" ] || [ -e "$p/phy80211" ]; then __ik_kind=wifi
+        # tun/tap: OpenVPN, Cloudflare WARP, Tailscale, ZeroTier, wireguard-go
+        elif [ -e "$p/tun_flags" ]; then __ik_kind=vpn
+        else
+            case "$__ik_type" in
+                772) __ik_kind=loopback ;;
+                512) __ik_kind=ppp ;;
+                65534) __ik_kind=vpn ;;  # no link layer: tunnels
+                *) case "$1" in
+                       wg*|tun*|tap*|nordlynx|proton*|CloudflareWARP|tailscale*|zt*|ipsec*|vti*|gpd*|vpn*) __ik_kind=vpn ;;
+                       *) if [ "$__ik_type" = 1 ]; then __ik_kind=ethernet; else __ik_kind=other; fi ;;
+                   esac ;;
+            esac
+        fi
+    fi
+    if [ -n "$2" ]; then printf -v "$2" '%s' "$__ik_kind"; else echo "$__ik_kind"; fi
 }
 
 # What carries a VPN interface: wireguard | openvpn (kernel data channel offload) | tun | ppp | tunnel
 vpn_type() {
-    local p=$NET/$1 devtype
-    devtype=$(sed -n 's/^DEVTYPE=//p' "$p/uevent" 2>/dev/null)
-    case "$devtype" in wireguard) echo wireguard; return ;; ovpn*) echo openvpn; return ;; esac
-    if [ -e "$p/tun_flags" ]; then echo tun; return; fi
-    if [ "$(cat "$p/type" 2>/dev/null)" = 512 ]; then echo ppp; return; fi
-    echo tunnel
+    local p=$NET/$1 __vt_devtype="" __vt_type="" __vt_kind=tunnel
+    uevent_value "$p/uevent" DEVTYPE __vt_devtype
+    case "$__vt_devtype" in
+        wireguard) __vt_kind=wireguard ;;
+        ovpn*) __vt_kind=openvpn ;;
+        *) if [ -e "$p/tun_flags" ]; then __vt_kind=tun
+           else read_first "$p/type" __vt_type; [ "$__vt_type" = 512 ] && __vt_kind=ppp; fi ;;
+    esac
+    if [ -n "$2" ]; then printf -v "$2" '%s' "$__vt_kind"; else echo "$__vt_kind"; fi
 }
 
 # Active VPN interfaces: "<dev> <kind> <type>". Tunnels report operstate "unknown", so the UP and
 # LOWER_UP flags plus an assigned address decide. PPP is a VPN (PPTP, L2TP) only when the
 # internet also has a route through another interface; otherwise it is the connection itself.
 vpn_ifaces() {
-    local p dev kind flags other egress
-    other=$({ ip -4 route show default; ip -6 route show default; } 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | grep -v '^ppp' | head -n 1)
-    egress=$(ip -4 route get "$TARGET" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)
+    local p dev kind type flags other="" egress="" line rest found
+    local -a fields
+    for line in "$(ip -4 route show default 2>/dev/null)" "$(ip -6 route show default 2>/dev/null)"; do
+        while IFS= read -r rest; do
+            case " $rest " in *" dev "*) ;; *) continue ;; esac
+            rest=${rest#* dev }; dev=${rest%% *}
+            [ -n "$dev" ] || continue
+            case "$dev" in ppp*) continue ;; esac
+            other=$dev; break
+        done <<< "$line"
+        [ -n "$other" ] && break
+    done
+    line=$(ip -4 route get "$TARGET" 2>/dev/null)
+    line=${line%%$'\n'*}
+    case " $line " in
+        *" dev "*) rest=${line#* dev }; egress=${rest%% *} ;;
+    esac
     for p in "$NET"/*; do
         dev=${p##*/}
-        kind=$(iface_kind "$dev")
+        iface_kind "$dev" kind
         case "$kind" in
             vpn) ;;
             ppp) [ -n "$other" ] || continue ;;
             *) continue ;;
         esac
         # Internet traffic goes through it: active whatever the flags say
-        if [ "$dev" = "$egress" ]; then echo "$dev $kind $(vpn_type "$dev")"; continue; fi
-        flags=$(ip -o link show dev "$dev" 2>/dev/null) || continue
-        flags=${flags#*<}; flags=",${flags%%>*},"
+        if [ "$dev" = "$egress" ]; then vpn_type "$dev" type; echo "$dev $kind $type"; continue; fi
+        line=$(ip -o link show dev "$dev" 2>/dev/null) || continue
+        case "$line" in *"<"*">"*) ;; *) continue ;; esac
+        flags=${line#*<}; flags=",${flags%%>*},"
         case "$flags" in *,UP,*) ;; *) continue ;; esac
         case "$flags" in *,LOWER_UP,*) ;; *) continue ;; esac
-        ip -o addr show dev "$dev" 2>/dev/null | awk '$3 == "inet" || ($3 == "inet6" && $4 !~ /^fe80/) { f = 1 } END { exit !f }' || continue
-        echo "$dev $kind $(vpn_type "$dev")"
+        found=0
+        line=$(ip -o addr show dev "$dev" 2>/dev/null)
+        while IFS= read -r rest; do
+            read -ra fields <<< "$rest"
+            if [ "${fields[2]}" = inet ] || { [ "${fields[2]}" = inet6 ] && [ "${fields[3]#fe80}" = "${fields[3]}" ]; }; then
+                found=1; break
+            fi
+        done <<< "$line"
+        [ "$found" = 1 ] || continue
+        vpn_type "$dev" type
+        echo "$dev $kind $type"
     done
 }
 
@@ -100,20 +151,29 @@ vpn_ifaces() {
 # It changes when a VPN connects, disconnects or reconnects (a new interface gets a new index)
 # and when the computer joins another network.
 net_path() {
-    local r dev via src idx
-    r=$(ip -4 route get "$TARGET" 2>/dev/null | head -n 1)
-    dev=$(printf '%s\n' "$r" | sed -n 's/.* dev \([^ ]*\).*/\1/p')
-    via=$(printf '%s\n' "$r" | sed -n 's/.* via \([^ ]*\).*/\1/p')
-    src=$(printf '%s\n' "$r" | sed -n 's/.* src \([^ ]*\).*/\1/p')
-    [ -n "$dev" ] && idx=$(cat "$NET/$dev/ifindex" 2>/dev/null)
+    local r dev="" via="-" src="-" idx=0 i
+    local -a fields
+    r=$(ip -4 route get "$TARGET" 2>/dev/null)
+    r=${r%%$'\n'*}
+    read -ra fields <<< "$r"
+    for ((i = 0; i + 1 < ${#fields[@]}; ++i)); do
+        case "${fields[i]}" in
+            dev) dev=${fields[i + 1]} ;;
+            via) via=${fields[i + 1]} ;;
+            src) src=${fields[i + 1]} ;;
+        esac
+    done
+    if [ -n "$dev" ] && [ -r "$NET/$dev/ifindex" ]; then
+        read_first "$NET/$dev/ifindex" idx
+        idx=${idx:-0}
+    fi
     echo "${dev:--}#${idx:-0}/${via:--}/${src:--}"
 }
 
 check_status() {
-    local route=0 t="" url conn
-    ip -4 route show default 2>/dev/null | grep -q . && route=1
-    ip -6 route show default 2>/dev/null | grep -q . && route=1
-    if [ "$route" = 1 ]; then
+    local routes t="" url conn vpns
+    routes=$({ ip -4 route show default 2>/dev/null; ip -6 route show default 2>/dev/null; })
+    if [ -n "$routes" ]; then
         for url in https://www.google.com/generate_204 https://www.gstatic.com/generate_204 https://www.msftconnecttest.com/connecttest.txt "$TRACE_URL"; do
             # curl prints -w output also for failed requests: only a successful exit counts
             if t=$(curl -fsS --connect-timeout 3 --max-time 5 -o /dev/null -w '%{time_total}' "$url" 2>/dev/null); then break; fi
@@ -122,10 +182,12 @@ check_status() {
     fi
     if [ -z "$t" ]; then
         # All probes failed (or no route): trust NetworkManager only if it just saw full connectivity
-        conn=$(timeout 5 nmcli -t -f CONNECTIVITY networking connectivity check 2>/dev/null | head -n 1)
+        conn=$(timeout 5 nmcli -t -f CONNECTIVITY networking connectivity check 2>/dev/null)
+        conn=${conn%%$'\n'*}
         [ "$conn" = full ] || { echo OFFLINE; return; }
     fi
-    if [ -n "$(vpn_ifaces)" ]; then echo "VPN ${t:-0} $(net_path)"; else echo "ONLINE ${t:-0} $(net_path)"; fi
+    vpns=$(vpn_ifaces)
+    if [ -n "$vpns" ]; then echo "VPN ${t:-0} $(net_path)"; else echo "ONLINE ${t:-0} $(net_path)"; fi
 }
 
 # DNS servers per interface for Local IPs and Diagnostics, each server once
@@ -172,11 +234,17 @@ dnsmap_raw() {
 }
 
 iface_info() {
-    local dev=$1 p=$NET/$1 kind devtype
+    local dev=$1 p=$NET/$1 kind devtype operstate mtu speed duplex mac
     [ -d "$p" ] || return
-    kind=$(iface_kind "$dev")
-    devtype=$(sed -n 's/^DEVTYPE=//p' "$p/uevent" 2>/dev/null)
-    echo "IFACE $dev kind=$kind devtype=${devtype:--} operstate=$(cat "$p/operstate" 2>/dev/null) mtu=$(cat "$p/mtu" 2>/dev/null) speed=$(cat "$p/speed" 2>/dev/null) duplex=$(cat "$p/duplex" 2>/dev/null) mac=$(cat "$p/address" 2>/dev/null)"
+    iface_kind "$dev" kind
+    uevent_value "$p/uevent" DEVTYPE devtype
+    read_first "$p/operstate" operstate
+    read_first "$p/mtu" mtu
+    read_first "$p/speed" speed
+    read_first "$p/duplex" duplex
+    read_first "$p/address" mac
+    printf 'IFACE %s kind=%s devtype=%s operstate=%s mtu=%s speed=%s duplex=%s mac=%s\n' \
+        "$dev" "$kind" "${devtype:--}" "$operstate" "$mtu" "$speed" "$duplex" "$mac"
     ip -o addr show dev "$dev" 2>/dev/null | awk -v d="$dev" '$3 == "inet" || $3 == "inet6" { print "ADDR", d, $3, $4 }'
     if [ "$kind" = wifi ]; then
         have iw && timeout 5 iw dev "$dev" link 2>/dev/null | sed "s/^/IW $dev /"
